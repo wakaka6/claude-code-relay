@@ -3,3 +3,5 @@ config.toml
 docs/plans
 *.db
 data/
+node_modules
+dist
