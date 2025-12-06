@@ -164,6 +164,11 @@ impl ServerHandle {
         #[cfg(target_os = "windows")]
         {
             cmd.env("CHCP", "65001");  // Windows 代码页设置为 UTF-8
+
+            // 在 Windows 上隐藏控制台窗口
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x08000000;
+            cmd.creation_flags(CREATE_NO_WINDOW);
         }
 
         // 捕获 stdout 和 stderr
