@@ -466,6 +466,107 @@ npm run tauri:build
 - 如果构建失败，请检查是否已安装所有依赖（参见"前置要求"章节）
 - 确保 `target/release/cc-relay-server` 已成功构建
 
+## CI/CD 自动发布
+
+项目已配置 GitHub Actions 自动构建和发布流程，支持同时发布 CLI 工具和 Tauri 桌面应用。
+
+### 触发发布
+
+推送版本 tag 即可自动触发：
+
+```bash
+# 1. 更新版本号
+# - package.json (前端)
+# - tauri/package.json (Tauri 前端)
+# - src-tauri/Cargo.toml (Tauri 后端)
+# - src-tauri/tauri.conf.json (应用版本)
+# - Cargo.toml (workspace 版本)
+
+# 2. 提交并推送 tag
+git add .
+git commit -m "chore: bump version to 0.2.0"
+git tag v0.2.0
+git push origin main --tags
+```
+
+### 自动构建产物
+
+一次发布会生成以下产物：
+
+**CLI 工具（继承自上游）：**
+- Linux: x86_64, aarch64 (gnu/musl)
+- macOS: x86_64, aarch64
+- Windows: x86_64
+
+**Tauri 桌面应用：**
+- macOS:
+  - `Claude Code Relay_0.2.0_x64.dmg` (Intel)
+  - `Claude Code Relay_0.2.0_aarch64.dmg` (Apple Silicon)
+- Windows:
+  - `Claude Code Relay_0.2.0_x64_en-US.msi`
+- Linux:
+  - `claude-code-relay_0.2.0_amd64.AppImage`
+  - `claude-code-relay_0.2.0_amd64.deb`
+
+**其他：**
+- Docker 镜像: `wakaka6/claude-code-relay:latest` 和 `ghcr.io/...`
+- AUR 包自动更新
+- Homebrew formula 自动更新
+
+### GitHub Actions Workflow
+
+**.github/workflows/release.yml** 包含以下 jobs：
+
+1. **build** - 构建 CLI 二进制（多平台）
+2. **build-tauri** - 构建 Tauri 桌面应用（macOS/Windows/Linux）
+3. **docker** - 构建 Docker 镜像
+4. **release** - 创建 GitHub Release，上传 CLI 二进制
+5. **release-tauri** - 上传 Tauri 安装包到同一 Release
+6. **update-aur** - 自动更新 AUR 包
+7. **update-homebrew** - 自动更新 Homebrew formula
+
+### Tauri 构建矩阵
+
+| 平台 | Target | Runner | 产物 |
+|------|--------|--------|------|
+| macOS Intel | x86_64-apple-darwin | macos-latest | .dmg |
+| macOS Apple Silicon | aarch64-apple-darwin | macos-latest | .dmg |
+| Windows | x86_64-pc-windows-msvc | windows-latest | .msi |
+| Linux | x86_64-unknown-linux-gnu | ubuntu-22.04 | .AppImage, .deb |
+
+### 本地测试 CI 构建
+
+在推送 tag 之前，可以本地测试构建流程：
+
+```bash
+# 测试 CLI 构建
+cargo build --release --target x86_64-apple-darwin --bin cc-relay-server
+
+# 测试 Tauri 构建
+cd tauri
+export TAURI_TARGET=x86_64-apple-darwin
+bash scripts/prepare-sidecar.sh
+npm run tauri:build -- --target x86_64-apple-darwin
+```
+
+### 故障排除
+
+**Tauri 构建失败：**
+- 检查 `prepare-sidecar.sh` 是否正确复制了 sidecar 二进制
+- 验证 `target/release/cc-relay-server-$TARGET_TRIPLE` 存在
+- 查看 GitHub Actions 日志中的详细错误信息
+
+**Release 产物缺失：**
+- 检查 `build-tauri` job 是否全部成功
+- 验证 artifact 上传路径是否正确
+- 确认 `release-tauri` job 正确下载了所有 artifacts
+
+**注意**:
+- 打包前会自动构建并准备 relay-server sidecar
+- 如果构建失败，请检查是否已安装所有依赖（参见"前置要求"章节）
+- 确保 `target/release/cc-relay-server` 已成功构建
+
+
 ### 跨平台打包
 
 - **macOS**: 只能在 macOS 上打包

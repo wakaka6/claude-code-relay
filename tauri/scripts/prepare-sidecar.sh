@@ -4,21 +4,31 @@
 
 set -e
 
-# 获取当前的 target triple
-TARGET_TRIPLE=$(rustc -vV | grep host | cut -d' ' -f2)
+# 获取 target triple（优先使用环境变量，否则从 rustc 检测）
+if [ -n "$TAURI_TARGET" ]; then
+    TARGET_TRIPLE="$TAURI_TARGET"
+else
+    TARGET_TRIPLE=$(rustc -vV | grep host | cut -d' ' -f2)
+fi
 
 echo "Preparing sidecar for target: $TARGET_TRIPLE"
 
-# 源文件和目标文件路径
-SOURCE_BIN="target/release/cc-relay-server"
-TARGET_BIN="target/release/cc-relay-server-$TARGET_TRIPLE"
-
-# 检查源文件是否存在
-if [ ! -f "$SOURCE_BIN" ]; then
-    echo "Error: $SOURCE_BIN not found!"
+# 确定源文件路径（优先检查 target/$TARGET_TRIPLE/release，回退到 target/release）
+if [ -f "../target/$TARGET_TRIPLE/release/cc-relay-server" ]; then
+    SOURCE_BIN="../target/$TARGET_TRIPLE/release/cc-relay-server"
+elif [ -f "../target/release/cc-relay-server" ]; then
+    SOURCE_BIN="../target/release/cc-relay-server"
+else
+    echo "Error: cc-relay-server binary not found!"
+    echo "Searched locations:"
+    echo "  - ../target/$TARGET_TRIPLE/release/cc-relay-server"
+    echo "  - ../target/release/cc-relay-server"
     echo "Please run 'cargo build --release --bin cc-relay-server' first."
     exit 1
 fi
+
+# 目标文件路径
+TARGET_BIN="../target/release/cc-relay-server-$TARGET_TRIPLE"
 
 # 复制并重命名二进制文件
 echo "Copying $SOURCE_BIN to $TARGET_BIN"
