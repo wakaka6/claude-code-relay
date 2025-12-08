@@ -292,6 +292,144 @@ jobs:
           git commit -m "Update to v${{ steps.version.outputs.version }}"
           git push
 
+  build-tauri:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-latest
+            target: x86_64-apple-darwin
+            args: --target x86_64-apple-darwin
+          - platform: macos-latest
+            target: aarch64-apple-darwin
+            args: --target aarch64-apple-darwin
+          - platform: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            args: ''
+          - platform: windows-latest
+            target: x86_64-pc-windows-msvc
+            args: ''
+
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Get version
+        id: version
+        shell: bash
+        run: echo "version=${GITHUB_REF#refs/tags/v}" >> $GITHUB_OUTPUT
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install Linux dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.0-dev \
+            build-essential \
+            libssl-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev
+
+      - name: Build relay-server
+        run: cargo build --release --target ${{ matrix.target }} --bin cc-relay-server
+
+      - name: Prepare sidecar (Unix)
+        if: matrix.platform != 'windows-latest'
+        shell: bash
+        env:
+          TAURI_TARGET: ${{ matrix.target }}
+        run: |
+          chmod +x tauri/scripts/prepare-sidecar.sh
+          cd tauri
+          bash scripts/prepare-sidecar.sh
+
+      - name: Prepare sidecar (Windows)
+        if: matrix.platform == 'windows-latest'
+        shell: pwsh
+        run: |
+          $target = "${{ matrix.target }}"
+          $source = "target\$target\release\cc-relay-server.exe"
+          $dest = "target\release\cc-relay-server-$target.exe"
+
+          # Create target/release directory if it doesn't exist
+          New-Item -ItemType Directory -Force -Path "target\release" | Out-Null
+
+          Write-Host "Copying from: $source"
+          Write-Host "Copying to: $dest"
+
+          if (Test-Path $source) {
+            Copy-Item $source $dest
+            Write-Host "✓ Sidecar prepared successfully: $dest"
+          } else {
+            Write-Host "Error: Source file not found: $source"
+            exit 1
+          }
+
+      - name: Install frontend dependencies
+        working-directory: tauri
+        run: npm install
+
+      - name: Build Tauri app
+        working-directory: tauri
+        run: npm run tauri:build -- ${{ matrix.args }}
+
+      - name: Upload artifacts (macOS)
+        if: matrix.platform == 'macos-latest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tauri-${{ matrix.target }}
+          path: |
+            tauri/src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
+            tauri/src-tauri/target/${{ matrix.target }}/release/bundle/macos/*.app.tar.gz
+          if-no-files-found: error
+
+      - name: Upload artifacts (Windows)
+        if: matrix.platform == 'windows-latest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tauri-${{ matrix.target }}
+          path: |
+            tauri/src-tauri/target/${{ matrix.target }}/release/bundle/msi/*.msi
+          if-no-files-found: error
+
+      - name: Upload artifacts (Linux)
+        if: matrix.platform == 'ubuntu-22.04'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tauri-${{ matrix.target }}
+          path: |
+            tauri/src-tauri/target/${{ matrix.target }}/release/bundle/appimage/*.AppImage
+            tauri/src-tauri/target/${{ matrix.target }}/release/bundle/deb/*.deb
+          if-no-files-found: error
+
+  release-tauri:
+    needs: build-tauri
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all Tauri artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: tauri-artifacts
+          pattern: tauri-*
+          merge-multiple: true
+
+      - name: Upload to Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: tauri-artifacts/**/*
+
   update-homebrew:
     needs: release
     if: ${{ !contains(github.ref, '-') }}

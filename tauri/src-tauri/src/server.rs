@@ -18,11 +18,11 @@ pub struct ServerHandle {
 
 /// 尝试解析 cc-relay-server 可执行路径：
 /// 1) 环境变量 CC_RELAY_BIN_PATH
-/// 2) 相对于 src-tauri 的 ../target/release/cc-relay-server
-/// 3) 相对于 src-tauri 的 ../target/debug/cc-relay-server
+/// 2) 相对于可执行文件向上遍历查找 target/release/cc-relay-server
+/// 3) 相对于可执行文件向上遍历查找 target/debug/cc-relay-server
 /// 4) 当前工作目录 ./target/release/cc-relay-server
 /// 5) 当前工作目录 ./target/debug/cc-relay-server
-/// 6) Tauri 资源目录（打包后）
+/// 6) Tauri 资源目录（打包后的 sidecar，会自动添加 target triple 后缀）
 /// 7) PATH 中的 cc-relay-server
 fn resolve_binary(app: &AppHandle) -> Option<PathBuf> {
     use std::env;
@@ -80,8 +80,46 @@ fn resolve_binary(app: &AppHandle) -> Option<PathBuf> {
         }
     }
 
-    // 6. Tauri 资源目录（打包后）
+    // 6. Tauri 资源目录（打包后，Tauri externalBin sidecar）
     if let Some(res_dir) = app.path_resolver().resource_dir() {
+        // Tauri externalBin 会以 binary-$TARGET_TRIPLE 的格式打包
+        // 先尝试查找带 target triple 后缀的文件
+        let target_triple = if cfg!(target_os = "windows") {
+            if cfg!(target_arch = "x86_64") {
+                "x86_64-pc-windows-msvc.exe"
+            } else if cfg!(target_arch = "aarch64") {
+                "aarch64-pc-windows-msvc.exe"
+            } else {
+                "unknown-pc-windows-msvc.exe"
+            }
+        } else if cfg!(target_os = "macos") {
+            if cfg!(target_arch = "x86_64") {
+                "x86_64-apple-darwin"
+            } else if cfg!(target_arch = "aarch64") {
+                "aarch64-apple-darwin"
+            } else {
+                "unknown-apple-darwin"
+            }
+        } else if cfg!(target_os = "linux") {
+            if cfg!(target_arch = "x86_64") {
+                "x86_64-unknown-linux-gnu"
+            } else if cfg!(target_arch = "aarch64") {
+                "aarch64-unknown-linux-gnu"
+            } else {
+                "unknown-linux-gnu"
+            }
+        } else {
+            "unknown"
+        };
+
+        let sidecar_name = format!("cc-relay-server-{}", target_triple);
+        let candidate = res_dir.join(&sidecar_name);
+        if candidate.exists() {
+            eprintln!("[resolve_binary] Found via resource_dir (sidecar): {:?}", candidate);
+            return Some(candidate);
+        }
+
+        // 回退：尝试不带 target triple 后缀的文件名
         for name in ["cc-relay-server", "cc-relay-server.exe"] {
             let candidate = res_dir.join(name);
             if candidate.exists() {

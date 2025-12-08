@@ -13,16 +13,19 @@
 ### 系统依赖
 
 #### macOS
+
 ```bash
 # 安装 Xcode Command Line Tools
 xcode-select --install
 ```
 
 #### Windows
+
 - 安装 [Visual Studio](https://visualstudio.microsoft.com/) 或 [Visual Studio Build Tools](https://visualstudio.microsoft.com/downloads/#build-tools-for-visual-studio-2022)
 - 确保勾选 "Desktop development with C++" 工作负载
 
 #### Linux (Ubuntu/Debian)
+
 ```bash
 sudo apt update
 sudo apt install -y \
@@ -38,6 +41,7 @@ sudo apt install -y \
 ```
 
 #### Linux (Fedora)
+
 ```bash
 sudo dnf install \
   webkit2gtk4.0-devel \
@@ -55,8 +59,8 @@ sudo dnf install \
 ### 1. 克隆仓库
 
 ```bash
-git clone https://github.com/GWnbsp/claude-relay-desktop.git
-cd claude-relay-desktop
+git clone https://github.com/GWnbsp/claude-code-relay
+cd claude-code-relay
 ```
 
 ### 2. 安装依赖
@@ -86,6 +90,7 @@ npm run tauri:dev
 ```
 
 这会：
+
 1. 自动构建 relay-server (如果尚未构建)
 2. 启动 Vite 前端开发服务器 (http://localhost:5173)
 3. 启动 Tauri 桌面应用
@@ -157,16 +162,19 @@ cargo test
 ### 典型开发流程
 
 1. **启动开发服务器**
+
    ```bash
    npm run tauri:dev
    ```
 
 2. **修改代码**
+
    - 前端代码 (`src/`) - 自动热更新
    - Tauri 后端 (`src-tauri/src/`) - 需要重启 Tauri
    - Relay Server (`crates/`) - 需要重新构建并重启
 
 3. **测试**
+
    - 在开发模式下测试功能
    - 使用浏览器开发者工具调试前端
    - 使用 Rust 日志调试后端
@@ -211,8 +219,8 @@ src/
 2. 编辑 `src/i18n/locales/en.json`
 3. 使用 `useTranslation()` hook:
    ```typescript
-   const { t } = useTranslation()
-   return <div>{t('your.key')}</div>
+   const { t } = useTranslation();
+   return <div>{t("your.key")}</div>;
    ```
 
 ### Tauri 后端开发
@@ -232,6 +240,7 @@ src-tauri/src/
 #### 添加新的 Tauri Command
 
 1. 在 `src-tauri/src/commands.rs` 添加函数:
+
    ```rust
    #[tauri::command]
    pub async fn your_command(
@@ -243,6 +252,7 @@ src-tauri/src/
    ```
 
 2. 在 `src-tauri/src/main.rs` 注册命令:
+
    ```rust
    .invoke_handler(tauri::generate_handler![
        // ... existing commands
@@ -251,10 +261,13 @@ src-tauri/src/
    ```
 
 3. 在前端调用:
-   ```typescript
-   import { invoke } from '@tauri-apps/api/tauri'
 
-   const result = await invoke('your_command', { /* params */ })
+   ```typescript
+   import { invoke } from "@tauri-apps/api/tauri";
+
+   const result = await invoke("your_command", {
+     /* params */
+   });
    ```
 
 ### Relay Server 开发
@@ -314,6 +327,7 @@ npm run tauri:dev
 开发模式下，应用会在以下位置查找配置文件：
 
 1. 应用数据目录 (优先)
+
    - macOS: `~/Library/Application Support/com.claude-relay.app/config.toml`
    - Windows: `%APPDATA%\com.claude-relay.app\config.toml`
    - Linux: `~/.config/claude-relay/config.toml`
@@ -346,6 +360,7 @@ vim config.toml
 3. **Rust 调试器**: 使用 VSCode 的 Rust Analyzer + CodeLLDB
 
 配置 `.vscode/launch.json`:
+
 ```json
 {
   "version": "0.2.0",
@@ -370,12 +385,14 @@ vim config.toml
 ### Relay Server 调试
 
 1. **直接运行 binary**:
+
    ```bash
    cargo build --release
    ./target/release/cc-relay-server --config config.toml
    ```
 
 2. **查看日志**: 设置 `RUST_LOG` 环境变量
+
    ```bash
    RUST_LOG=debug ./target/release/cc-relay-server --config config.toml
    ```
@@ -390,14 +407,42 @@ vim config.toml
 ### 准备发布
 
 1. **更新版本号**
+
    - `package.json` - 前端版本
    - `src-tauri/Cargo.toml` - Tauri 版本
    - `src-tauri/tauri.conf.json` - 应用版本
 
 2. **构建 Relay Server (Release 模式)**
+
    ```bash
    npm run build:server:release
    ```
+
+   **重要**: Tauri 打包会自动执行以下步骤：
+
+   - 构建前端 (`npm run build`)
+   - 构建 relay-server (`npm run build:server:release`)
+   - 运行 `prepare-sidecar.sh` 脚本，创建带 target triple 后缀的二进制副本
+   - 将 sidecar 二进制打包到应用 bundle 中
+
+   **Tauri externalBin 配置**:
+
+   在 `tauri.conf.json` 中，已配置 `externalBin` 来打包 cc-relay-server：
+
+   ```json
+   {
+     "tauri": {
+       "bundle": {
+         "externalBin": [
+           "../../target/release/cc-relay-server"
+         ]
+       }
+     }
+   }
+   ```
+
+   Tauri 会自动在二进制文件名后添加 `-$TARGET_TRIPLE` 后缀（例如 `cc-relay-server-x86_64-apple-darwin`），
+   并将其打包到应用的资源目录中。
 
 3. **测试功能**
    - 启动服务器
@@ -416,6 +461,112 @@ npm run tauri:build
 # Linux: src-tauri/target/release/bundle/appimage/
 ```
 
+**注意**:
+- 打包前会自动构建并准备 relay-server sidecar
+- 如果构建失败，请检查是否已安装所有依赖（参见"前置要求"章节）
+- 确保 `target/release/cc-relay-server` 已成功构建
+
+## CI/CD 自动发布
+
+项目已配置 GitHub Actions 自动构建和发布流程，支持同时发布 CLI 工具和 Tauri 桌面应用。
+
+### 触发发布
+
+推送版本 tag 即可自动触发：
+
+```bash
+# 1. 更新版本号
+# - package.json (前端)
+# - tauri/package.json (Tauri 前端)
+# - src-tauri/Cargo.toml (Tauri 后端)
+# - src-tauri/tauri.conf.json (应用版本)
+# - Cargo.toml (workspace 版本)
+
+# 2. 提交并推送 tag
+git add .
+git commit -m "chore: bump version to 0.2.0"
+git tag v0.2.0
+git push origin main --tags
+```
+
+### 自动构建产物
+
+一次发布会生成以下产物：
+
+**CLI 工具（继承自上游）：**
+- Linux: x86_64, aarch64 (gnu/musl)
+- macOS: x86_64, aarch64
+- Windows: x86_64
+
+**Tauri 桌面应用：**
+- macOS:
+  - `Claude Code Relay_0.2.0_x64.dmg` (Intel)
+  - `Claude Code Relay_0.2.0_aarch64.dmg` (Apple Silicon)
+- Windows:
+  - `Claude Code Relay_0.2.0_x64_en-US.msi`
+- Linux:
+  - `claude-code-relay_0.2.0_amd64.AppImage`
+  - `claude-code-relay_0.2.0_amd64.deb`
+
+**其他：**
+- Docker 镜像: `wakaka6/claude-code-relay:latest` 和 `ghcr.io/...`
+- AUR 包自动更新
+- Homebrew formula 自动更新
+
+### GitHub Actions Workflow
+
+**.github/workflows/release.yml** 包含以下 jobs：
+
+1. **build** - 构建 CLI 二进制（多平台）
+2. **build-tauri** - 构建 Tauri 桌面应用（macOS/Windows/Linux）
+3. **docker** - 构建 Docker 镜像
+4. **release** - 创建 GitHub Release，上传 CLI 二进制
+5. **release-tauri** - 上传 Tauri 安装包到同一 Release
+6. **update-aur** - 自动更新 AUR 包
+7. **update-homebrew** - 自动更新 Homebrew formula
+
+### Tauri 构建矩阵
+
+| 平台 | Target | Runner | 产物 |
+|------|--------|--------|------|
+| macOS Intel | x86_64-apple-darwin | macos-latest | .dmg |
+| macOS Apple Silicon | aarch64-apple-darwin | macos-latest | .dmg |
+| Windows | x86_64-pc-windows-msvc | windows-latest | .msi |
+| Linux | x86_64-unknown-linux-gnu | ubuntu-22.04 | .AppImage, .deb |
+
+### 本地测试 CI 构建
+
+在推送 tag 之前，可以本地测试构建流程：
+
+```bash
+# 测试 CLI 构建
+cargo build --release --target x86_64-apple-darwin --bin cc-relay-server
+
+# 测试 Tauri 构建
+cd tauri
+export TAURI_TARGET=x86_64-apple-darwin
+bash scripts/prepare-sidecar.sh
+npm run tauri:build -- --target x86_64-apple-darwin
+```
+
+### 故障排除
+
+**Tauri 构建失败：**
+- 检查 `prepare-sidecar.sh` 是否正确复制了 sidecar 二进制
+- 验证 `target/release/cc-relay-server-$TARGET_TRIPLE` 存在
+- 查看 GitHub Actions 日志中的详细错误信息
+
+**Release 产物缺失：**
+- 检查 `build-tauri` job 是否全部成功
+- 验证 artifact 上传路径是否正确
+- 确认 `release-tauri` job 正确下载了所有 artifacts
+
+**注意**:
+- 打包前会自动构建并准备 relay-server sidecar
+- 如果构建失败，请检查是否已安装所有依赖（参见"前置要求"章节）
+- 确保 `target/release/cc-relay-server` 已成功构建
+
+
 ### 跨平台打包
 
 - **macOS**: 只能在 macOS 上打包
@@ -428,23 +579,50 @@ npm run tauri:build
 
 ### 问题：找不到 cc-relay-server
 
-**症状**: 启动服务器时提示 "Failed to find cc-relay-server binary"
+**症状**: 启动服务器时提示 "cc-relay-server not found; ensure packaged externalBin or set CC_RELAY_BIN_PATH"
+
+**原因**:
+
+- 开发模式：relay-server 未构建
+- 打包模式：externalBin 配置错误或 sidecar 未正确打包
 
 **解决方案**:
-```bash
-# 确保已构建 relay-server
-npm run build:server
 
-# 或设置环境变量
-export CC_RELAY_BIN_PATH=/path/to/cc-relay-server
-npm run tauri:dev
-```
+1. **开发模式**:
+
+   ```bash
+   # 确保已构建 relay-server
+   npm run build:server
+
+   # 或设置环境变量
+   export CC_RELAY_BIN_PATH=/path/to/cc-relay-server
+   npm run tauri:dev
+   ```
+
+2. **打包模式**:
+
+   - 确保 `tauri.conf.json` 中配置了 `externalBin`
+   - 确保 `beforeBuildCommand` 包含了 relay-server 构建步骤
+   - 检查 `prepare-sidecar.sh` 脚本是否正确执行
+   - 验证 `target/release/cc-relay-server-$TARGET_TRIPLE` 文件是否存在
+
+3. **调试**:
+
+   ```bash
+   # 检查构建的二进制文件
+   ls -la target/release/cc-relay-server*
+
+   # 查看 Tauri 资源目录（打包后）
+   # macOS: Claude Code Relay.app/Contents/Resources/
+   # 应该包含 cc-relay-server-x86_64-apple-darwin 或 cc-relay-server-aarch64-apple-darwin
+   ```
 
 ### 问题：端口已被占用
 
 **症状**: 启动失败，提示 "Port 3000 is already in use"
 
 **解决方案**:
+
 ```bash
 # macOS/Linux: 查找占用端口的进程
 lsof -i :3000
@@ -460,6 +638,7 @@ taskkill /PID <PID> /F
 **症状**: `npm run dev` 或 `npm run tauri:dev` 失败
 
 **解决方案**:
+
 ```bash
 # 清理并重新安装依赖
 rm -rf node_modules package-lock.json
@@ -474,6 +653,7 @@ rm -rf node_modules/.vite
 **症状**: Cargo 编译失败
 
 **解决方案**:
+
 ```bash
 # 清理 Rust 构建缓存
 cargo clean
@@ -490,6 +670,7 @@ cargo build --release
 **症状**: Tauri 窗口打开但显示白屏
 
 **解决方案**:
+
 1. 检查 Vite 开发服务器是否正常运行 (http://localhost:5173)
 2. 检查控制台是否有错误
 3. 尝试清理缓存：
@@ -545,6 +726,7 @@ cargo build --release
 ### 测试
 
 提交 PR 前，请确保：
+
 - [ ] 代码通过 lint 检查
 - [ ] 功能在开发模式下正常工作
 - [ ] 功能在打包版本中正常工作
