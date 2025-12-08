@@ -360,10 +360,22 @@ jobs:
         shell: pwsh
         run: |
           $target = "${{ matrix.target }}"
-          $source = "target\release\cc-relay-server.exe"
+          $source = "target\$target\release\cc-relay-server.exe"
           $dest = "target\release\cc-relay-server-$target.exe"
-          Copy-Item $source $dest
-          Write-Host "Sidecar prepared: $dest"
+
+          # Create target/release directory if it doesn't exist
+          New-Item -ItemType Directory -Force -Path "target\release" | Out-Null
+
+          Write-Host "Copying from: $source"
+          Write-Host "Copying to: $dest"
+
+          if (Test-Path $source) {
+            Copy-Item $source $dest
+            Write-Host "✓ Sidecar prepared successfully: $dest"
+          } else {
+            Write-Host "Error: Source file not found: $source"
+            exit 1
+          }
 
       - name: Install frontend dependencies
         working-directory: tauri
