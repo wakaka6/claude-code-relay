@@ -38,10 +38,11 @@ jobs:
             rust_target: x86_64-unknown-linux-gnu
             tauri_target: x86_64-unknown-linux-gnu
 
-          # Linux ARM64
-          - platform: ubuntu-22.04
-            rust_target: aarch64-unknown-linux-gnu
-            tauri_target: aarch64-unknown-linux-gnu
+          # Linux ARM64 - Disabled for now (requires cross-compilation setup)
+          # TODO: Enable with proper cross-compilation or ARM64 runner
+          # - platform: ubuntu-22.04
+          #   rust_target: aarch64-unknown-linux-gnu
+          #   tauri_target: aarch64-unknown-linux-gnu
 
     runs-on: ${{ matrix.platform }}
 
@@ -82,12 +83,6 @@ jobs:
             libayatana-appindicator3-dev \
             librsvg2-dev
 
-      - name: Install cross for ARM64 (Ubuntu)
-        if: matrix.platform == 'ubuntu-22.04' && matrix.rust_target == 'aarch64-unknown-linux-gnu'
-        run: |
-          cargo install cross --git https://github.com/cross-rs/cross
-          sudo apt-get install -y gcc-aarch64-linux-gnu
-
       - name: Get version
         id: version
         shell: bash
@@ -97,13 +92,8 @@ jobs:
           echo "Version: $VERSION"
 
       # 构建 cc-relay-server (主项目)
-      - name: Build cc-relay-server (non-ARM64)
-        if: matrix.rust_target != 'aarch64-unknown-linux-gnu'
+      - name: Build cc-relay-server
         run: cargo build --release --target ${{ matrix.rust_target }} --bin cc-relay-server
-
-      - name: Build cc-relay-server with cross (ARM64 Linux)
-        if: matrix.platform == 'ubuntu-22.04' && matrix.rust_target == 'aarch64-unknown-linux-gnu'
-        run: cross build --release --target ${{ matrix.rust_target }} --bin cc-relay-server
 
       # 准备 Tauri 外部二进制文件
       - name: Prepare external binary (Windows)
