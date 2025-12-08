@@ -1424,11 +1424,7 @@ checksum = "7a2d987857b319362043e95f5353c0535c1f58eec5336fdfcf626430af7def58"
 
 [[package]]
 name = "relay-claude"
-<<<<<<< HEAD
-version = "0.2.2"
-=======
 version = "0.2.3"
->>>>>>> 5174c36ef0fd7e6ca2a9de0c62f15dfea5109879
 dependencies = [
  "async-stream",
  "async-trait",
@@ -1447,11 +1443,7 @@ dependencies = [
 
 [[package]]
 name = "relay-codex"
-<<<<<<< HEAD
-version = "0.2.2"
-=======
 version = "0.2.3"
->>>>>>> 5174c36ef0fd7e6ca2a9de0c62f15dfea5109879
 dependencies = [
  "async-stream",
  "async-trait",
@@ -1469,11 +1461,7 @@ dependencies = [
 
 [[package]]
 name = "relay-core"
-<<<<<<< HEAD
-version = "0.2.2"
-=======
 version = "0.2.3"
->>>>>>> 5174c36ef0fd7e6ca2a9de0c62f15dfea5109879
 dependencies = [
  "async-trait",
  "bytes",
@@ -1491,11 +1479,7 @@ dependencies = [
 
 [[package]]
 name = "relay-gemini"
-<<<<<<< HEAD
-version = "0.2.2"
-=======
 version = "0.2.3"
->>>>>>> 5174c36ef0fd7e6ca2a9de0c62f15dfea5109879
 dependencies = [
  "async-stream",
  "async-trait",
@@ -1514,11 +1498,7 @@ dependencies = [
 
 [[package]]
 name = "relay-openai-to-anthropic"
-<<<<<<< HEAD
-version = "0.2.2"
-=======
 version = "0.2.3"
->>>>>>> 5174c36ef0fd7e6ca2a9de0c62f15dfea5109879
 dependencies = [
  "chrono",
  "relay-claude",
@@ -1531,11 +1511,7 @@ dependencies = [
 
 [[package]]
 name = "relay-server"
-<<<<<<< HEAD
-version = "0.2.2"
-=======
 version = "0.2.3"
->>>>>>> 5174c36ef0fd7e6ca2a9de0c62f15dfea5109879
 dependencies = [
  "anyhow",
  "async-trait",

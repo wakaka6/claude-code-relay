@@ -46,11 +46,7 @@
       ],
       "resources": [],
       "externalBin": [
-<<<<<<< HEAD
-        "binaries/cc-relay-server"
-=======
         "../../target/release/cc-relay-server"
->>>>>>> 5174c36ef0fd7e6ca2a9de0c62f15dfea5109879
       ],
       "macOS": {
         "entitlements": null,
