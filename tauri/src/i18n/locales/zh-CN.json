@@ -1,7 +1,8 @@
 {
   "common": {
     "appName": "Claude Code Relay",
-    "version": "版本"
+    "version": "版本",
+    "cancel": "取消"
   },
   "nav": {
     "dashboard": "仪表盘",
@@ -29,6 +30,7 @@
     "status": "状态",
     "running": "运行中",
     "stopped": "未运行",
+    "detecting": "检测中...",
     "start": "启动服务",
     "stop": "停止服务",
     "restart": "重启服务",
@@ -42,6 +44,7 @@
     "title": "账户管理",
     "subtitle": "管理已配置的多平台账户",
     "addAccount": "添加账户",
+    "batchImport": "批量导入",
     "editAccount": "编辑账户",
     "accountList": "账户列表",
     "accountListDesc": "当前配置的所有账户（Claude / Gemini / OpenAI Responses）",
@@ -86,6 +89,35 @@
     "priorityInvalid": "优先级必须是非负数",
     "proxyHostRequired": "启用代理时必须填写代理地址",
     "proxyPortInvalid": "代理端口必须在 1-65535 之间"
+  },
+  "batchImport": {
+    "title": "批量导入账户",
+    "description": "快速导入多个账户，系统将自动生成 ID 和昵称",
+    "accountType": "账户类型",
+    "inputLabel": "凭证列表（每行一个）",
+    "inputHint": "每行输入一个 API Key 或 Refresh Token",
+    "apiKeyPlaceholder": "sk-ant-xxx\nsk-ant-yyy\nsk-ant-zzz",
+    "refreshTokenPlaceholder": "token-xxx\ntoken-yyy\ntoken-zzz",
+    "advancedOptions": "高级选项（可选，应用到所有导入的账户）",
+    "autoGenerateTitle": "自动生成信息：",
+    "autoGenerateId": "ID：claude-api-1, claude-api-2, ...",
+    "autoGenerateName": "昵称：Claude API 1, Claude API 2, ...",
+    "autoGeneratePriority": "优先级：100, 99, 98, ... (递减)",
+    "autoGenerateEnabled": "默认启用所有导入的账户",
+    "validate": "验证",
+    "import": "导入",
+    "importing": "导入中...",
+    "noInput": "请至少输入一个凭证",
+    "noValidCredentials": "没有有效的凭证可以导入",
+    "validCredentials": "✓ {{count}} 个有效凭证",
+    "duplicateCredentials": "⚠ {{count}} 个重复凭证",
+    "invalidCredentials": "✗ {{count}} 个无效凭证（空行）",
+    "duplicateWarning": "这些凭证已存在或在当前输入中重复，将被跳过",
+    "duplicatesFound": "发现 {{count}} 个重复的凭证（已存在或重复输入）",
+    "invalidFound": "发现 {{count}} 个无效的凭证（空行）",
+    "confirmImportValid": "是否继续导入 {{count}} 个有效凭证？",
+    "importSuccess": "成功导入 {{imported}} 个账户{{skipped, plural, =0 {} other {，跳过 # 个重复/无效凭证}}",
+    "importFailed": "导入失败：{{error}}"
   },
   "settings": {
     "title": "设置",
@@ -202,7 +234,17 @@
     "input": "输入",
     "output": "输出",
     "noData": "暂无统计数据",
-    "export": "导出 CSV"
+    "export": "导出 CSV",
+    "showHistorical": "显示历史账户",
+    "hideHistorical": "隐藏历史账户",
+    "cleanOrphaned": "清理已删除账户统计",
+    "confirmCleanOrphaned": "确定要删除所有已删除账户的统计数据吗？此操作不可恢复！",
+    "cleanOrphanedSuccess": "成功删除 {{count}} 条统计记录",
+    "noOrphanedData": "没有需要清理的数据",
+    "cleanOrphanedError": "清理失败：{{error}}",
+    "deleted": "已删除",
+    "currentAccounts": "当前账户",
+    "historicalAccounts": "历史账户"
   },
   "server": {
     "startSuccess": "服务启动成功",

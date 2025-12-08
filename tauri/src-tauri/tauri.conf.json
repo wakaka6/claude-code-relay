@@ -45,6 +45,9 @@
         "icons/icon.ico"
       ],
       "resources": [],
+      "externalBin": [
+        "binaries/cc-relay-server"
+      ],
       "macOS": {
         "entitlements": null,
         "exceptionDomain": "",

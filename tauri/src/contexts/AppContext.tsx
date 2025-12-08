@@ -34,7 +34,7 @@ const AppContext = createContext<AppContextType | null>(null)
 const initialState: AppState = {
   serverStatus: { running: false },
   accounts: [],
-  loading: true,
+  loading: true, // 初始加载中，尚未查询到真实状态
 }
 
 export function AppProvider({ children }: { children: React.ReactNode }) {

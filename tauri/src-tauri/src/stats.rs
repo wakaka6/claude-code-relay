@@ -188,6 +188,58 @@ pub async fn cleanup_old_stats(db_path: String, days: i32) -> Result<u64, String
     Ok(result.rows_affected())
 }
 
+/// 删除不在当前账户列表中的统计数据（孤立账户数据）
+#[tauri::command]
+pub async fn delete_orphaned_account_stats(
+    db_path: String,
+    current_account_ids: Vec<String>,
+) -> Result<u64, String> {
+    if !Path::new(&db_path).exists() {
+        return Err("数据库文件不存在".to_string());
+    }
+
+    let database_url = format!("sqlite:{}", db_path);
+    let pool = SqlitePool::connect(&database_url)
+        .await
+        .map_err(|e| format!("无法连接数据库: {}", e))?;
+
+    // 如果没有当前账户，删除所有统计数据
+    if current_account_ids.is_empty() {
+        let result = sqlx::query("DELETE FROM usage_stats")
+            .execute(&pool)
+            .await
+            .map_err(|e| format!("删除失败: {}", e))?;
+
+        pool.close().await;
+        return Ok(result.rows_affected());
+    }
+
+    // 构建 IN 子句的占位符
+    let placeholders = current_account_ids
+        .iter()
+        .map(|_| "?")
+        .collect::<Vec<_>>()
+        .join(", ");
+
+    let query_str = format!(
+        "DELETE FROM usage_stats WHERE account_id NOT IN ({})",
+        placeholders
+    );
+
+    let mut query = sqlx::query(&query_str);
+    for account_id in &current_account_ids {
+        query = query.bind(account_id);
+    }
+
+    let result = query
+        .execute(&pool)
+        .await
+        .map_err(|e| format!("删除失败: {}", e))?;
+
+    pool.close().await;
+    Ok(result.rows_affected())
+}
+
 fn format_bytes(bytes: u64) -> String {
     const KB: u64 = 1024;
     const MB: u64 = KB * 1024;
