@@ -46,11 +46,7 @@
       ],
       "resources": [],
       "externalBin": [
-        "binaries/cc-relay-server-x86_64-pc-windows-msvc.exe",
-        "binaries/cc-relay-server-x86_64-apple-darwin",
-        "binaries/cc-relay-server-aarch64-apple-darwin",
-        "binaries/cc-relay-server-x86_64-unknown-linux-gnu",
-        "binaries/cc-relay-server-aarch64-unknown-linux-gnu"
+        "binaries/cc-relay-server"
       ],
       "macOS": {
         "entitlements": null,
