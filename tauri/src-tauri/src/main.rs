@@ -155,6 +155,7 @@ fn main() {
             stats::get_account_usage_detail,
             stats::get_database_info,
             stats::cleanup_old_stats,
+            stats::delete_orphaned_account_stats,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

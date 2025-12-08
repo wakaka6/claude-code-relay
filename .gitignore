@@ -5,3 +5,4 @@ docs/plans
 data/
 node_modules
 dist
+tauri/src-tauri/binaries

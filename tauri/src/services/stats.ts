@@ -68,4 +68,17 @@ export class StatsAPI {
   static async cleanupOldStats(dbPath: string, days: number): Promise<number> {
     return invoke('cleanup_old_stats', { dbPath, days })
   }
+
+  /**
+   * 删除不在当前账户列表中的统计数据（孤立账户数据）
+   * @param dbPath 数据库文件路径
+   * @param currentAccountIds 当前账户 ID 列表
+   * @returns 被删除的记录数
+   */
+  static async deleteOrphanedAccountStats(
+    dbPath: string,
+    currentAccountIds: string[]
+  ): Promise<number> {
+    return invoke('delete_orphaned_account_stats', { dbPath, currentAccountIds })
+  }
 }

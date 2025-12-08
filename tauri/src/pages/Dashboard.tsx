@@ -71,7 +71,12 @@ export function Dashboard() {
             <div>
               <p className="text-sm font-medium">{t('dashboard.status')}</p>
               <p className="text-2xl font-bold">
-                {state.serverStatus.running ? t('dashboard.running') : t('dashboard.stopped')}
+                {state.loading
+                  ? t('dashboard.detecting')
+                  : state.serverStatus.running
+                    ? t('dashboard.running')
+                    : t('dashboard.stopped')
+                }
               </p>
             </div>
             <div>
@@ -82,7 +87,7 @@ export function Dashboard() {
             </div>
           </div>
           <div className="flex gap-2">
-            <Button className="flex-1" onClick={handleStart} disabled={state.serverStatus.running || loading}>
+            <Button className="flex-1" onClick={handleStart} disabled={state.loading || state.serverStatus.running || loading}>
               <PlayCircle className="mr-2 h-4 w-4" />
               {t('dashboard.start')}
             </Button>
@@ -90,12 +95,12 @@ export function Dashboard() {
               variant="secondary"
               className="flex-1"
               onClick={handleRestart}
-              disabled={!state.serverStatus.running || loading}
+              disabled={state.loading || !state.serverStatus.running || loading}
             >
               <RotateCw className="mr-2 h-4 w-4" />
               {t('dashboard.restart')}
             </Button>
-            <Button variant="outline" className="flex-1" onClick={handleStop} disabled={!state.serverStatus.running || loading}>
+            <Button variant="outline" className="flex-1" onClick={handleStop} disabled={state.loading || !state.serverStatus.running || loading}>
               <StopCircle className="mr-2 h-4 w-4" />
               {t('dashboard.stop')}
             </Button>

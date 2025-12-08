@@ -1,7 +1,8 @@
 {
   "common": {
     "appName": "Claude Code Relay",
-    "version": "Version"
+    "version": "Version",
+    "cancel": "Cancel"
   },
   "nav": {
     "dashboard": "Dashboard",
@@ -29,6 +30,7 @@
     "status": "Status",
     "running": "Running",
     "stopped": "Stopped",
+    "detecting": "Detecting...",
     "start": "Start Service",
     "stop": "Stop Service",
     "restart": "Restart Service",
@@ -42,6 +44,7 @@
     "title": "Account Management",
     "subtitle": "Manage configured multi-platform accounts",
     "addAccount": "Add Account",
+    "batchImport": "Batch Import",
     "editAccount": "Edit Account",
     "accountList": "Account List",
     "accountListDesc": "All configured accounts (Claude / Gemini / OpenAI Responses)",
@@ -86,6 +89,35 @@
     "priorityInvalid": "Priority must be a non-negative number",
     "proxyHostRequired": "Proxy host is required when proxy is enabled",
     "proxyPortInvalid": "Proxy port must be between 1-65535"
+  },
+  "batchImport": {
+    "title": "Batch Import Accounts",
+    "description": "Quickly import multiple accounts, ID and nickname will be auto-generated",
+    "accountType": "Account Type",
+    "inputLabel": "Credential List (one per line)",
+    "inputHint": "Enter one API Key or Refresh Token per line",
+    "apiKeyPlaceholder": "sk-ant-xxx\nsk-ant-yyy\nsk-ant-zzz",
+    "refreshTokenPlaceholder": "token-xxx\ntoken-yyy\ntoken-zzz",
+    "advancedOptions": "Advanced Options (optional, apply to all imported accounts)",
+    "autoGenerateTitle": "Auto-generated:",
+    "autoGenerateId": "ID: claude-api-1, claude-api-2, ...",
+    "autoGenerateName": "Name: Claude API 1, Claude API 2, ...",
+    "autoGeneratePriority": "Priority: 100, 99, 98, ... (descending)",
+    "autoGenerateEnabled": "All imported accounts enabled by default",
+    "validate": "Validate",
+    "import": "Import",
+    "importing": "Importing...",
+    "noInput": "Please enter at least one credential",
+    "noValidCredentials": "No valid credentials to import",
+    "validCredentials": "✓ {{count}} valid credentials",
+    "duplicateCredentials": "⚠ {{count}} duplicate credentials",
+    "invalidCredentials": "✗ {{count}} invalid credentials (empty lines)",
+    "duplicateWarning": "These credentials already exist or are duplicated in the current input, will be skipped",
+    "duplicatesFound": "Found {{count}} duplicate credentials (already exist or duplicated in input)",
+    "invalidFound": "Found {{count}} invalid credentials (empty lines)",
+    "confirmImportValid": "Continue to import {{count}} valid credentials?",
+    "importSuccess": "Successfully imported {{imported}} accounts{{skipped, plural, =0 {} other {, skipped # duplicate/invalid credentials}}",
+    "importFailed": "Import failed: {{error}}"
   },
   "settings": {
     "title": "Settings",
@@ -202,7 +234,17 @@
     "input": "Input",
     "output": "Output",
     "noData": "No usage data available",
-    "export": "Export CSV"
+    "export": "Export CSV",
+    "showHistorical": "Show Historical Accounts",
+    "hideHistorical": "Hide Historical Accounts",
+    "cleanOrphaned": "Clean Deleted Account Stats",
+    "confirmCleanOrphaned": "Are you sure you want to delete all statistics for deleted accounts? This cannot be undone!",
+    "cleanOrphanedSuccess": "Successfully deleted {{count}} statistical records",
+    "noOrphanedData": "No data to clean",
+    "cleanOrphanedError": "Cleanup failed: {{error}}",
+    "deleted": "Deleted",
+    "currentAccounts": "Current Accounts",
+    "historicalAccounts": "Historical Accounts"
   },
   "server": {
     "startSuccess": "Server started successfully",

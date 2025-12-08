@@ -1,10 +1,11 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { Plus } from 'lucide-react'
+import { Plus, Upload } from 'lucide-react'
 import { useApp } from '@/contexts/AppContext'
 import { AccountTable } from '@/components/accounts/AccountTable'
 import { useMemo, useState } from 'react'
 import { AccountDialog } from '@/components/accounts/AccountDialog'
+import { BatchImportDialog } from '@/components/accounts/BatchImportDialog'
 import { Account } from '@/services/config'
 import { useTranslation } from 'react-i18next'
 
@@ -13,6 +14,7 @@ export function Accounts() {
   const { t } = useTranslation()
   const [filter, setFilter] = useState('all')
   const [open, setOpen] = useState(false)
+  const [batchImportOpen, setBatchImportOpen] = useState(false)
   const [editingAccount, setEditingAccount] = useState<Account | null>(null)
 
   const filtered = useMemo(() => {
@@ -72,6 +74,14 @@ export function Accounts() {
     handleClose()
   }
 
+  const handleBatchImport = async (newAccounts: Account[]) => {
+    if (!state.config) return
+    const updatedAccounts = [...state.config.accounts, ...newAccounts]
+    const next = { ...state.config, accounts: updatedAccounts }
+    await actions.saveConfig(next)
+    await actions.loadAccounts()
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
@@ -81,10 +91,16 @@ export function Accounts() {
             {t('accounts.subtitle')}
           </p>
         </div>
-        <Button onClick={() => setOpen(true)}>
-          <Plus className="mr-2 h-4 w-4" />
-          {t('accounts.addAccount')}
-        </Button>
+        <div className="flex gap-2">
+          <Button variant="outline" onClick={() => setBatchImportOpen(true)}>
+            <Upload className="mr-2 h-4 w-4" />
+            {t('accounts.batchImport')}
+          </Button>
+          <Button onClick={() => setOpen(true)}>
+            <Plus className="mr-2 h-4 w-4" />
+            {t('accounts.addAccount')}
+          </Button>
+        </div>
       </div>
 
       <div className="flex gap-2">
@@ -125,6 +141,13 @@ export function Accounts() {
         onClose={handleClose}
         onSave={handleSave}
         editAccount={editingAccount}
+      />
+
+      <BatchImportDialog
+        open={batchImportOpen}
+        onClose={() => setBatchImportOpen(false)}
+        onImport={handleBatchImport}
+        existingAccounts={state.config?.accounts || []}
       />
     </div>
   )
