@@ -78,10 +78,10 @@ export function BatchImportDialog({ open, onClose, onImport, existingAccounts }:
     switch (account.type) {
       case 'claude-api':
       case 'openai-responses':
-        return account.api_key
+        return account.api_key ?? null
       case 'claude-oauth':
       case 'gemini':
-        return account.refresh_token
+        return account.refresh_token ?? null
       default:
         return null
     }
