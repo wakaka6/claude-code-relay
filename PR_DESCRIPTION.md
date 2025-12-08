@@ -56,7 +56,8 @@ This PR adds a complete Tauri-based desktop application for Claude Code Relay, p
 - **Supported Platforms**:
   - macOS: x86_64 and aarch64 (.dmg installers)
   - Windows: x86_64 (.msi and .exe installers)
-  - Linux: x86_64 and aarch64 (.AppImage and .deb packages)
+  - Linux: x86_64 (.AppImage and .deb packages)
+  - *Note: Linux ARM64 support planned for future release*
 - **Official Tauri Action**: Uses `tauri-apps/tauri-action@v0` for reliable builds
 - **Sidecar Integration**: Automatically bundles `cc-relay-server` binary with the app
 
@@ -127,7 +128,7 @@ Triggered by `v*` tags (e.g., `v0.2.0`):
 
 ### 2. Desktop App Release (`release-tauri.yml`)
 Triggered by `tauri-v*` tags (e.g., `tauri-v0.1.0`):
-- **NEW**: Builds Tauri desktop apps for Windows/macOS/Linux (including ARM64)
+- **NEW**: Builds Tauri desktop apps for Windows/macOS/Linux
 - Uses official `tauri-apps/tauri-action` for reliable builds
 - Creates GitHub Release with installers and checksums
 - Supports updater integration (ready for future auto-update feature)
@@ -196,6 +197,7 @@ All platforms successfully:
 
 Potential improvements for future PRs:
 
+- [ ] Linux ARM64 support (requires cross-compilation setup or ARM64 runner)
 - [ ] Auto-update functionality using Tauri updater
 - [ ] macOS code signing (requires Apple Developer certificate)
 - [ ] Windows code signing (requires Authenticode certificate)
