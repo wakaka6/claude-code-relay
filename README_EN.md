@@ -23,99 +23,28 @@ A high-performance AI API relay service built with Rust. Supports multi-platform
 
 ### Core Features
 
-- 🔄 **Smart Account Scheduling** - Priority-based automatic account switching
-- 🔗 **Sticky Sessions** - Same session bound to same account for context continuity
-- 🔑 **Auto Token Refresh** - OAuth token auto-renewal with 10-second advance refresh
-- 🌐 **Proxy Support** - Independent SOCKS5/HTTP proxy per account
-- 🔧 **Custom API URL** - Configurable API endpoints (mirrors/proxies)
-- 📡 **Streaming Response** - Full SSE streaming support
-- ⚡ **Error Failover** - Intelligent error detection and automatic account switching
+- **Smart Account Scheduling** - Priority-based automatic account switching
+- **Sticky Sessions** - Same session bound to same account for context continuity
+- **Auto Token Refresh** - OAuth token auto-renewal with 10-second advance refresh
+- **Proxy Support** - Independent SOCKS5/HTTP proxy per account
+- **Custom API URL** - Configurable API endpoints (mirrors/proxies)
+- **Streaming Response** - Full SSE streaming support
+- **Error Failover** - Intelligent error detection and automatic account switching
 
 ## 🚀 Quick Start
 
-### 1. Deploy the Service
-
-Choose one of the following methods:
-
-**Docker (Recommended):**
+### Docker (Recommended)
 
 ```bash
 mkdir cc-relay && cd cc-relay
 curl -O https://raw.githubusercontent.com/wakaka6/claude-code-relay/main/config.example.toml
 curl -O https://raw.githubusercontent.com/wakaka6/claude-code-relay/main/docker-compose.yml
 mv config.example.toml config.toml
-```
-
-**Arch Linux:**
-
-```bash
-yay -S claude-code-relay
-```
-
-**macOS:**
-
-```bash
-brew tap wakaka6/tap
-brew install claude-code-relay
-```
-
-### 2. Configure Accounts
-
-Edit the config file to add your account information:
-
-```bash
-# Docker
-vim config.toml
-
-# AUR
-sudo vim /etc/cc-relay-server/config.toml
-
-# Homebrew
-vim $(brew --prefix)/etc/cc-relay-server/config.toml
-```
-
-Minimal configuration example (Claude API Key):
-
-```toml
-api_keys = ["your-relay-key"]
-
-[server]
-host = "127.0.0.1"
-port = 3000
-
-[[accounts]]
-type = "claude-api"
-id = "main"
-name = "Main Account"
-priority = 100
-enabled = true
-api_key = "sk-ant-api03-xxxx"
-```
-
-### 3. Start the Service
-
-```bash
-# Docker
+# Edit config.toml with your account info
 docker compose up -d
-
-# AUR
-sudo systemctl enable --now cc-relay-server
-
-# Homebrew
-brew services start claude-code-relay
 ```
 
-### 4. Configure Your Client
-
-```bash
-export ANTHROPIC_BASE_URL=http://localhost:3000
-export ANTHROPIC_API_KEY=any-key  # Can be any value if api_keys auth is not configured
-claude
-```
-
-## 📥 Installation
-
-### Docker
+Or use `docker run`:
 
 ```bash
 docker run -d \
@@ -126,12 +55,14 @@ docker run -d \
   wakaka6/claude-code-relay:latest
 ```
 
+> **Note:** Docker deployment requires setting `host` to `0.0.0.0` in config. See [FAQ](#-faq).
+
 ### Arch Linux (AUR)
 
 ```bash
-yay -S claude-code-relay
-# or
 paru -S claude-code-relay
+sudo vim /etc/cc-relay-server/config.toml  # Configure account info
+sudo systemctl enable --now cc-relay-server
 ```
 
 ### macOS (Homebrew)
@@ -139,13 +70,54 @@ paru -S claude-code-relay
 ```bash
 brew tap wakaka6/tap
 brew install claude-code-relay
+vim $(brew --prefix)/etc/cc-relay-server/config.toml  # Configure account info
+brew services start claude-code-relay
 ```
 
-### Binary Download
+### Binary Installation
 
-Download the binary for your platform from [Releases](https://github.com/wakaka6/claude-code-relay/releases).
+Download the binary for your platform from [Releases](https://github.com/wakaka6/claude-code-relay/releases):
+
+```bash
+./cc-relay-server --config config.toml
+```
+
+### Build from Source
+
+```bash
+git clone https://github.com/wakaka6/claude-code-relay.git
+cd claude-code-relay
+cargo build --release
+cp config.example.toml config.toml
+# Edit config.toml
+./target/release/cc-relay-server --config config.toml
+```
+
+### Verify Installation
+
+```bash
+curl http://localhost:3000/health
+```
 
 ## ⚙️ Configuration
+
+### Minimal Configuration Example
+
+```toml
+api_keys = ["your-relay-key"]  # Must be before [server]
+
+[server]
+host = "127.0.0.1"  # Use "0.0.0.0" for Docker deployment
+port = 3000
+
+[[accounts]]
+type = "claude-api"
+id = "main"
+name = "Main Account"
+priority = 100
+enabled = true
+api_key = "sk-ant-api03-xxxx"
+```
 
 ### Server Configuration
 
@@ -158,6 +130,8 @@ log_level = "info"  # trace, debug, info, warn, error
 ```
 
 ### API Key Authentication
+
+Used for client authentication when accessing the Relay service. This is independent of upstream API keys. Clients must include one of these keys in the `Authorization` or `x-api-key` header.
 
 ```toml
 api_keys = [
@@ -327,28 +301,10 @@ const client = new Anthropic({
 
 ## 🛠️ Development
 
-### Build from Source
-
 ```bash
-git clone https://github.com/wakaka6/claude-code-relay.git
-cd claude-code-relay
-cargo build --release
-```
-
-### Local Run
-
-```bash
-cp config.example.toml config.toml
-# Edit config.toml
-./target/release/cc-relay-server --config config.toml
-```
-
-### Test & Lint
-
-```bash
-cargo test
-cargo clippy
-cargo fmt
+cargo test       # Run tests
+cargo clippy     # Lint code
+cargo fmt        # Format code
 ```
 
 ## ❓ FAQ
@@ -356,19 +312,17 @@ cargo fmt
 <details>
 <summary><b>Cannot connect to service after starting with Docker Compose</b></summary>
 
-**Symptom:** After starting the service with `docker compose up`, the client cannot connect to `localhost:3000`, showing connection refused or service not found errors.
+**Problem:** Client cannot connect to `localhost:3000`.
 
-**Cause:** The `host` in the config file is set to `127.0.0.1`, which means the service only listens on the container's internal localhost, not on externally accessible network interfaces.
+**Cause:** Config has `host = "127.0.0.1"` which only listens on container's internal network.
 
-**Solution:** Change `host` to `0.0.0.0` in your config file to listen on all network interfaces:
+**Solution:** Change to `host = "0.0.0.0"`:
 
 ```toml
 [server]
-host = "0.0.0.0"  # Allow external access
+host = "0.0.0.0"
 port = 3000
 ```
-
-> **Note:** `127.0.0.1` only allows local access, suitable for running directly on the host machine. Inside a Docker container, `127.0.0.1` refers to the container itself, making it inaccessible from outside. Setting it to `0.0.0.0` makes the service listen on all network interfaces within the container, which combined with Docker's port mapping allows access from the host machine.
 
 </details>
 

@@ -23,100 +23,28 @@
 
 ### 核心功能
 
-- 🔄 **智能账户调度** - 基于优先级的多账户自动切换
-- 🔗 **粘性会话** - 同一会话绑定同一账户，确保上下文连续性
-- 🔑 **自动 Token 刷新** - OAuth Token 自动续期，10秒提前刷新策略
-- 🌐 **代理支持** - 每个账户支持独立的 SOCKS5/HTTP 代理配置
-- 🔧 **自定义 API URL** - 支持配置自定义 API 端点（镜像站/代理）
-- 📡 **流式响应** - 完整的 SSE 流式传输支持
-- ⚡ **错误故障转移** - 智能错误检测与账户自动切换
+- **智能账户调度** - 基于优先级的多账户自动切换
+- **粘性会话** - 同一会话绑定同一账户，确保上下文连续性
+- **自动 Token 刷新** - OAuth Token 自动续期，10秒提前刷新策略
+- **代理支持** - 每个账户支持独立的 SOCKS5/HTTP 代理配置
+- **自定义 API URL** - 支持配置自定义 API 端点（镜像站/代理）
+- **流式响应** - 完整的 SSE 流式传输支持
+- **错误故障转移** - 智能错误检测与账户自动切换
 
 ## 🚀 快速开始
 
-### 1. 部署服务
-
-选择以下任一方式：
-
-**Docker（推荐）：**
+### Docker（推荐）
 
 ```bash
 mkdir cc-relay && cd cc-relay
 curl -O https://raw.githubusercontent.com/wakaka6/claude-code-relay/main/config.example.toml
 curl -O https://raw.githubusercontent.com/wakaka6/claude-code-relay/main/docker-compose.yml
 mv config.example.toml config.toml
-```
-
-**Arch Linux：**
-
-```bash
-yay -S claude-code-relay
-```
-
-**macOS：**
-
-```bash
-brew tap wakaka6/tap
-brew install claude-code-relay
-```
-
-### 2. 配置账户
-
-编辑配置文件，添加你的账户信息：
-
-```bash
-# Docker
-vim config.toml
-
-# AUR
-sudo vim /etc/cc-relay-server/config.toml
-
-# Homebrew
-vim $(brew --prefix)/etc/cc-relay-server/config.toml
-```
-
-最简配置示例（Claude API Key）：
-
-```toml
-# api_keys 必须在 [server] 之前
-api_keys = ["your-relay-key"]
-
-[server]
-host = "127.0.0.1"
-port = 3000
-
-[[accounts]]
-type = "claude-api"
-id = "main"
-name = "Main Account"
-priority = 100
-enabled = true
-api_key = "sk-ant-api03-xxxx"
-```
-
-### 3. 启动服务
-
-```bash
-# Docker
+# 编辑 config.toml 配置账户信息
 docker compose up -d
-
-# AUR
-sudo systemctl enable --now cc-relay-server
-
-# Homebrew
-brew services start claude-code-relay
 ```
 
-### 4. 配置客户端
-
-```bash
-export ANTHROPIC_BASE_URL=http://localhost:3000
-export ANTHROPIC_API_KEY=any-key  # 如果未配置 api_keys 认证，可以是任意值
-claude
-```
-
-## 📥 安装方式
-
-### Docker
+或使用 `docker run`：
 
 ```bash
 docker run -d \
@@ -127,12 +55,14 @@ docker run -d \
   wakaka6/claude-code-relay:latest
 ```
 
+> **注意：** Docker 部署需要将配置中的 `host` 设置为 `0.0.0.0`，详见 [FAQ](#常见问题)。
+
 ### Arch Linux (AUR)
 
 ```bash
-yay -S claude-code-relay
-# 或
 paru -S claude-code-relay
+sudo vim /etc/cc-relay-server/config.toml  # 配置账户信息
+sudo systemctl enable --now cc-relay-server
 ```
 
 ### macOS (Homebrew)
@@ -140,13 +70,54 @@ paru -S claude-code-relay
 ```bash
 brew tap wakaka6/tap
 brew install claude-code-relay
+vim $(brew --prefix)/etc/cc-relay-server/config.toml  # 配置账户信息
+brew services start claude-code-relay
 ```
 
-### 二进制下载
+### 二进制安装
 
-从 [Releases](https://github.com/wakaka6/claude-code-relay/releases) 下载对应平台的二进制文件。
+从 [Releases](https://github.com/wakaka6/claude-code-relay/releases) 下载对应平台的二进制文件：
+
+```bash
+./cc-relay-server --config config.toml
+```
+
+### 从源码构建
+
+```bash
+git clone https://github.com/wakaka6/claude-code-relay.git
+cd claude-code-relay
+cargo build --release
+cp config.example.toml config.toml
+# 编辑 config.toml
+./target/release/cc-relay-server --config config.toml
+```
+
+### 验证安装
+
+```bash
+curl http://localhost:3000/health
+```
 
 ## ⚙️ 配置说明
+
+### 最小配置示例
+
+```toml
+api_keys = ["your-relay-key"]  # 必须在 [server] 之前
+
+[server]
+host = "127.0.0.1"  # Docker 部署请改为 "0.0.0.0"
+port = 3000
+
+[[accounts]]
+type = "claude-api"
+id = "main"
+name = "Main Account"
+priority = 100
+enabled = true
+api_key = "sk-ant-api03-xxxx"
+```
 
 ### 服务器配置
 
@@ -159,6 +130,8 @@ log_level = "info"  # trace, debug, info, warn, error
 ```
 
 ### API Key 认证
+
+用于客户端访问 Relay 服务的身份验证，与上游 API 的密钥无关。客户端请求时需在 `Authorization` 或 `x-api-key` 头中携带此处配置的 key。
 
 ```toml
 api_keys = [
@@ -328,28 +301,10 @@ const client = new Anthropic({
 
 ## 🛠️ 开发
 
-### 从源码构建
-
 ```bash
-git clone https://github.com/wakaka6/claude-code-relay.git
-cd claude-code-relay
-cargo build --release
-```
-
-### 本地运行
-
-```bash
-cp config.example.toml config.toml
-# 编辑 config.toml
-./target/release/cc-relay-server --config config.toml
-```
-
-### 测试与检查
-
-```bash
-cargo test
-cargo clippy
-cargo fmt
+cargo test       # 运行测试
+cargo clippy     # 代码检查
+cargo fmt        # 格式化代码
 ```
 
 ## ❓ 常见问题
@@ -357,19 +312,17 @@ cargo fmt
 <details>
 <summary><b>Docker Compose 启动后无法连接服务</b></summary>
 
-**问题现象：** 使用 `docker compose up` 启动服务后，客户端无法连接到 `localhost:3000`，提示连接被拒绝或无法找到服务。
+**问题：** 客户端无法连接到 `localhost:3000`。
 
-**原因：** 配置文件中 `host` 设置为 `127.0.0.1`，这表示服务只监听容器内部的 localhost，而不是对外暴露的网络接口。
+**原因：** 配置中 `host = "127.0.0.1"` 只监听容器内部网络。
 
-**解决方案：** 将配置文件中的 `host` 修改为 `0.0.0.0`，使服务监听所有网络接口：
+**解决：** 修改为 `host = "0.0.0.0"`：
 
 ```toml
 [server]
-host = "0.0.0.0"  # 允许外部访问
+host = "0.0.0.0"
 port = 3000
 ```
-
-> **说明：** `127.0.0.1` 仅允许本机访问，适用于直接在宿主机运行的场景。在 Docker 容器中，`127.0.0.1` 指向容器自身，外部无法访问。设置为 `0.0.0.0` 后，服务会监听容器的所有网络接口，配合 Docker 的端口映射即可从宿主机访问。
 
 </details>
 
