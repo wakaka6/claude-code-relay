@@ -148,7 +148,9 @@ api_keys = [
 [session]
 sticky_ttl_seconds = 3600            # 会话 TTL（默认 1 小时）
 renewal_threshold_seconds = 300       # 续期阈值（剩余 5 分钟时续期）
-unavailable_cooldown_seconds = 3600   # 账户不可用冷却时间
+unavailable_cooldown_seconds = 3600   # 账户不可用冷却时间（默认 1 小时）
+rate_limit_cooldown_seconds = 60      # 速率限制冷却时间（默认 60 秒）
+                                      # 优先使用 API 返回的 Retry-After 头，未提供时使用此默认值
 ```
 
 ### 账户配置

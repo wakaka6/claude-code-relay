@@ -148,7 +148,9 @@ Leave empty `api_keys = []` to disable authentication. Any key will work, and us
 [session]
 sticky_ttl_seconds = 3600            # Session TTL (default: 1 hour)
 renewal_threshold_seconds = 300       # Renew when less than 5 minutes remaining
-unavailable_cooldown_seconds = 3600   # Account unavailable cooldown
+unavailable_cooldown_seconds = 3600   # Account unavailable cooldown (default: 1 hour)
+rate_limit_cooldown_seconds = 60      # Rate limit cooldown (default: 60 seconds)
+                                      # Uses Retry-After header from API if available, falls back to this default
 ```
 
 ### Account Configuration
