@@ -13,6 +13,7 @@ use crate::types::{GenerateContentRequest, GenerateContentResponse, UsageMetadat
 
 pub struct GeminiRelay {
     default_client: Client,
+    default_rate_limit_cooldown: u64,
 }
 
 impl GeminiRelay {
@@ -23,11 +24,16 @@ impl GeminiRelay {
     }
 
     pub fn new() -> Self {
+        Self::with_rate_limit_cooldown(60)
+    }
+
+    pub fn with_rate_limit_cooldown(default_rate_limit_cooldown: u64) -> Self {
         Self {
             default_client: Client::builder()
                 .timeout(std::time::Duration::from_secs(600))
                 .build()
                 .expect("Failed to create HTTP client"),
+            default_rate_limit_cooldown,
         }
     }
 
@@ -74,8 +80,13 @@ impl GeminiRelay {
     }
 
     async fn handle_error_response(&self, response: reqwest::Response) -> RelayError {
-        let (status, body) = read_error_response_body(response).await;
-        RelayError::from_response_body(status, &body)
+        let (status, body, retry_after) = read_error_response_body(response).await;
+        RelayError::from_response_with_retry_after(
+            status,
+            &body,
+            retry_after.as_deref(),
+            self.default_rate_limit_cooldown,
+        )
     }
 }
 

@@ -60,17 +60,42 @@ pub fn sanitize_response_body(text: String) -> String {
     }
 }
 
-pub async fn read_error_response_body(response: reqwest::Response) -> (u16, String) {
+pub async fn read_error_response_body(response: reqwest::Response) -> (u16, String, Option<String>) {
     let status = response.status().as_u16();
+
+    // Extract Retry-After header before consuming the response
+    let retry_after = response
+        .headers()
+        .get("retry-after")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.to_string());
+
     let body = match response.text().await {
         Ok(text) => sanitize_response_body(text),
         Err(e) => format!("[Failed to read response body: {}]", e),
     };
-    (status, body)
+
+    (status, body, retry_after)
 }
 
 impl RelayError {
-    pub fn from_response_body(status: u16, body: &str) -> Self {
+    pub fn from_response_body(status: u16, body: &str, default_retry_after: Option<u64>) -> Self {
+        Self::from_response_with_retry_after(status, body, None, default_retry_after.unwrap_or(60))
+    }
+
+    pub fn from_response_with_retry_after(
+        status: u16,
+        body: &str,
+        retry_after_header: Option<&str>,
+        default_retry_after: u64,
+    ) -> Self {
+        // Try to parse Retry-After header first
+        let retry_after = if let Some(header_value) = retry_after_header {
+            header_value.parse::<u64>().unwrap_or(default_retry_after)
+        } else {
+            default_retry_after
+        };
+
         match status {
             401 => RelayError::Unauthorized(body.to_string()),
             402 => RelayError::InsufficientQuota,
@@ -84,7 +109,7 @@ impl RelayError {
             429 if body.contains("weekly usage limit") && body.to_lowercase().contains("opus") => {
                 RelayError::OpusWeeklyLimit
             }
-            429 => RelayError::RateLimited(60),
+            429 => RelayError::RateLimited(retry_after),
             529 => RelayError::Overloaded {
                 retry_after_minutes: 5,
             },

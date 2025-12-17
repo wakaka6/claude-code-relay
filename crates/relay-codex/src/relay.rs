@@ -13,15 +13,21 @@ const DEFAULT_API_URL: &str = "https://api.openai.com/v1";
 
 pub struct CodexRelay {
     default_client: Client,
+    default_rate_limit_cooldown: u64,
 }
 
 impl CodexRelay {
     pub fn new() -> Self {
+        Self::with_rate_limit_cooldown(60)
+    }
+
+    pub fn with_rate_limit_cooldown(default_rate_limit_cooldown: u64) -> Self {
         Self {
             default_client: Client::builder()
                 .timeout(std::time::Duration::from_secs(600))
                 .build()
                 .expect("Failed to create HTTP client"),
+            default_rate_limit_cooldown,
         }
     }
 
@@ -33,6 +39,16 @@ impl CodexRelay {
         let base = custom_url.unwrap_or(DEFAULT_API_URL);
         let base = base.trim_end_matches('/');
         format!("{}{}", base, path)
+    }
+
+    async fn handle_error_response(&self, response: reqwest::Response) -> RelayError {
+        let (status, body, retry_after) = read_error_response_body(response).await;
+        RelayError::from_response_with_retry_after(
+            status,
+            &body,
+            retry_after.as_deref(),
+            self.default_rate_limit_cooldown,
+        )
     }
 
     fn build_client(&self, proxy_config: Option<&ProxyConfig>) -> Result<Client> {
@@ -84,8 +100,7 @@ impl CodexRelay {
             .await?;
 
         if !response.status().is_success() {
-            let (status, body) = read_error_response_body(response).await;
-            return Err(RelayError::from_response_body(status, &body));
+            return Err(self.handle_error_response(response).await);
         }
 
         let resp: ResponsesResponse = response.json().await?;
@@ -131,8 +146,7 @@ impl CodexRelay {
             .await?;
 
         if !response.status().is_success() {
-            let (status, body) = read_error_response_body(response).await;
-            return Err(RelayError::from_response_body(status, &body));
+            return Err(self.handle_error_response(response).await);
         }
 
         let account_id = account.id().to_string();

@@ -119,9 +119,15 @@ async fn main() {
         info!(count = config.api_keys.len(), "API key authentication enabled");
     }
 
-    let claude_relay = Arc::new(ClaudeRelay::new());
-    let gemini_relay = Arc::new(GeminiRelay::new());
-    let codex_relay = Arc::new(relay_codex::CodexRelay::new());
+    let claude_relay = Arc::new(ClaudeRelay::with_rate_limit_cooldown(
+        config.session.rate_limit_cooldown_seconds,
+    ));
+    let gemini_relay = Arc::new(GeminiRelay::with_rate_limit_cooldown(
+        config.session.rate_limit_cooldown_seconds,
+    ));
+    let codex_relay = Arc::new(relay_codex::CodexRelay::with_rate_limit_cooldown(
+        config.session.rate_limit_cooldown_seconds,
+    ));
 
     let claude_state = Arc::new(ClaudeRouteState {
         scheduler: scheduler.clone(),

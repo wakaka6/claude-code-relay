@@ -7,6 +7,20 @@
 
 ## [Unreleased]
 
+### Added
+
+- 速率限制智能冷却功能
+  - 新增 `rate_limit_cooldown_seconds` 配置项，可自定义速率限制账户的默认冷却时间（默认 60 秒）
+  - 支持从 API 响应头中解析 `Retry-After` 值，优先使用上游指定的重试时间
+  - 当 API 返回 429 状态码且提供 `Retry-After` 头时，使用该值作为冷却时间
+  - 当 API 未提供 `Retry-After` 头时，回退使用配置的默认值
+  - 适用于所有 relay 实现（Claude、Gemini、Codex）
+- 新增 10 个单元测试覆盖 Retry-After 解析和配置功能
+
+### Changed
+
+- 优化速率限制处理逻辑，提升账户切换的灵活性
+
 ## [0.2.3] - 2025-12-06
 
 ### Fixed

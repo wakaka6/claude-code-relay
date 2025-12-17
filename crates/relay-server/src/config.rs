@@ -125,6 +125,8 @@ pub struct SessionConfig {
     pub renewal_threshold_seconds: u64,
     #[serde(default = "default_unavailable_cooldown")]
     pub unavailable_cooldown_seconds: u64,
+    #[serde(default = "default_rate_limit_cooldown")]
+    pub rate_limit_cooldown_seconds: u64,
 }
 
 fn default_sticky_ttl() -> u64 {
@@ -139,12 +141,17 @@ fn default_unavailable_cooldown() -> u64 {
     3600
 }
 
+fn default_rate_limit_cooldown() -> u64 {
+    60
+}
+
 impl Default for SessionConfig {
     fn default() -> Self {
         Self {
             sticky_ttl_seconds: default_sticky_ttl(),
             renewal_threshold_seconds: default_renewal_threshold(),
             unavailable_cooldown_seconds: default_unavailable_cooldown(),
+            rate_limit_cooldown_seconds: default_rate_limit_cooldown(),
         }
     }
 }
@@ -321,6 +328,45 @@ api_key = "sk-test"
         assert_eq!(config.session.renewal_threshold_seconds, 300);
         // Custom value
         assert_eq!(config.session.unavailable_cooldown_seconds, 300);
+    }
+
+    #[test]
+    fn test_session_config_rate_limit_cooldown_default() {
+        let config_content = r#"
+[server]
+host = "127.0.0.1"
+port = 3000
+
+[[accounts]]
+type = "claude-api"
+id = "test-1"
+name = "Test Account"
+api_key = "sk-test"
+"#;
+
+        let config: Config = toml::from_str(config_content).unwrap();
+        assert_eq!(config.session.rate_limit_cooldown_seconds, 60);
+    }
+
+    #[test]
+    fn test_session_config_rate_limit_cooldown_custom() {
+        let config_content = r#"
+[server]
+host = "127.0.0.1"
+port = 3000
+
+[session]
+rate_limit_cooldown_seconds = 10
+
+[[accounts]]
+type = "claude-api"
+id = "test-1"
+name = "Test Account"
+api_key = "sk-test"
+"#;
+
+        let config: Config = toml::from_str(config_content).unwrap();
+        assert_eq!(config.session.rate_limit_cooldown_seconds, 10);
     }
 
     #[test]

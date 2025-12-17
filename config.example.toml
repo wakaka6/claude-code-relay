@@ -30,6 +30,8 @@ log_level = "info"  # trace, debug, info, warn, error
 sticky_ttl_seconds = 3600          # Session TTL (1 hour)
 renewal_threshold_seconds = 300     # Renew when less than 5 minutes remaining
 unavailable_cooldown_seconds = 3600 # Cooldown time when account becomes unavailable (1 hour)
+rate_limit_cooldown_seconds = 60    # Default cooldown for rate-limited accounts (1 minute)
+                                     # This value is used when the API doesn't provide a Retry-After header
 
 # ============================================================
 # Account configurations - 配置你需要的账户类型

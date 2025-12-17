@@ -3,7 +3,7 @@ use relay_core::RelayError;
 #[test]
 fn test_organization_disabled_error() {
     let body = r#"{"error": {"message": "Your organization has been disabled"}}"#;
-    let error = RelayError::from_response_body(403, body);
+    let error = RelayError::from_response_body(403, body, None);
 
     match error {
         RelayError::OrganizationDisabled(_) => {}
@@ -13,7 +13,7 @@ fn test_organization_disabled_error() {
 
 #[test]
 fn test_overloaded_error_with_retry_duration() {
-    let error = RelayError::from_response_body(529, "API overloaded");
+    let error = RelayError::from_response_body(529, "API overloaded", None);
 
     match error {
         RelayError::Overloaded { retry_after_minutes } => {
@@ -26,7 +26,7 @@ fn test_overloaded_error_with_retry_duration() {
 #[test]
 fn test_opus_weekly_limit_detection() {
     let body = r#"{"error": {"message": "You have exceeded your weekly usage limit for claude-3-opus"}}"#;
-    let error = RelayError::from_response_body(429, body);
+    let error = RelayError::from_response_body(429, body, None);
 
     match error {
         RelayError::OpusWeeklyLimit => {}
@@ -35,12 +35,56 @@ fn test_opus_weekly_limit_detection() {
 }
 
 #[test]
-fn test_normal_rate_limit() {
+fn test_normal_rate_limit_with_default_cooldown() {
     let body = r#"{"error": {"message": "Rate limit exceeded"}}"#;
-    let error = RelayError::from_response_body(429, body);
+    let error = RelayError::from_response_body(429, body, Some(60));
 
     match error {
-        RelayError::RateLimited(_) => {}
+        RelayError::RateLimited(retry_after) => {
+            assert_eq!(retry_after, 60);
+        }
+        _ => panic!("Expected RateLimited error, got: {:?}", error),
+    }
+}
+
+#[test]
+fn test_rate_limit_with_retry_after_header() {
+    let body = r#"{"error": {"message": "Rate limit exceeded"}}"#;
+    // Simulate response with Retry-After: 120 header
+    let error = RelayError::from_response_with_retry_after(429, body, Some("120"), 60);
+
+    match error {
+        RelayError::RateLimited(retry_after) => {
+            assert_eq!(retry_after, 120, "Should use Retry-After header value");
+        }
+        _ => panic!("Expected RateLimited error, got: {:?}", error),
+    }
+}
+
+#[test]
+fn test_rate_limit_with_invalid_retry_after_header() {
+    let body = r#"{"error": {"message": "Rate limit exceeded"}}"#;
+    // Invalid Retry-After header should fall back to default
+    let error = RelayError::from_response_with_retry_after(429, body, Some("invalid"), 60);
+
+    match error {
+        RelayError::RateLimited(retry_after) => {
+            assert_eq!(retry_after, 60, "Should fall back to default on invalid header");
+        }
+        _ => panic!("Expected RateLimited error, got: {:?}", error),
+    }
+}
+
+#[test]
+fn test_rate_limit_without_retry_after_header() {
+    let body = r#"{"error": {"message": "Rate limit exceeded"}}"#;
+    // No Retry-After header should use default
+    let error = RelayError::from_response_with_retry_after(429, body, None, 30);
+
+    match error {
+        RelayError::RateLimited(retry_after) => {
+            assert_eq!(retry_after, 30, "Should use default cooldown");
+        }
         _ => panic!("Expected RateLimited error, got: {:?}", error),
     }
 }
@@ -48,7 +92,7 @@ fn test_normal_rate_limit() {
 #[test]
 fn test_unauthorized_error() {
     let body = r#"{"error": {"message": "Invalid API key"}}"#;
-    let error = RelayError::from_response_body(401, body);
+    let error = RelayError::from_response_body(401, body, None);
 
     match error {
         RelayError::Unauthorized(_) => {}
@@ -58,7 +102,7 @@ fn test_unauthorized_error() {
 
 #[test]
 fn test_insufficient_quota_error() {
-    let error = RelayError::from_response_body(402, "Payment required");
+    let error = RelayError::from_response_body(402, "Payment required", None);
 
     match error {
         RelayError::InsufficientQuota => {}
