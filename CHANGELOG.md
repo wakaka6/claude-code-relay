@@ -16,6 +16,12 @@
   - 当 API 未提供 `Retry-After` 头时，回退使用配置的默认值
   - 适用于所有 relay 实现（Claude、Gemini、Codex）
 - 新增 10 个单元测试覆盖 Retry-After 解析和配置功能
+- 新增详细的异常处理机制文档 (`docs/error-handling.md`)
+  - 完整的错误处理流程图
+  - 各层组件职责说明
+  - 错误类型识别规则和重试策略
+  - 速率限制智能处理详解
+  - 代码示例和最佳实践
 
 ### Changed
 

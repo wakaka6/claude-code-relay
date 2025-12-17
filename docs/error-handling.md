@@ -1,27 +1,28 @@
 # 异常转移机制详解
 
-本文档详细说明 Claude Relay Service 中上游 API 错误到下游客户端的异常转移流程。
+本文档详细说明 Claude Relay Service 中上游 API 错误到下游客户端的异常转移流程，重点阐述可恢复与不可恢复状态的判断与处理。
 
 ## 目录
 
 - [概述](#概述)
 - [异常转移流程](#异常转移流程)
-- [核心组件](#核心组件)
-- [错误类型处理](#错误类型处理)
+- [核心组件职责](#核心组件职责)
+- [错误状态分类](#错误状态分类)
+- [可恢复状态处理](#可恢复状态处理)
+- [不可恢复状态处理](#不可恢复状态处理)
 - [重试与账户切换机制](#重试与账户切换机制)
 - [速率限制智能处理](#速率限制智能处理)
-- [代码示例](#代码示例)
 - [最佳实践](#最佳实践)
 
 ## 概述
 
-异常转移是指将上游 API（Claude、Gemini、OpenAI 等）返回的错误信息转换、处理并传递给下游客户端的过程。该系统设计了智能的错误处理机制，包括：
+异常转移是指将上游 API（Claude、Gemini、OpenAI 等）返回的错误信息转换、处理并传递给下游客户端的过程。系统的核心设计理念是：
 
-- **错误解析与标准化**：将各平台的错误统一为内部 `RelayError` 类型
-- **智能重试**：根据错误类型决定是否重试以及如何重试
-- **账户切换**：自动切换到其他可用账户以提高成功率
-- **冷却管理**：对失败的账户实施冷却期，避免反复失败
-- **Retry-After 支持**：优先使用上游 API 指定的重试时间
+- **状态判断**：准确识别错误是否可恢复
+- **智能重试**：对可恢复错误自动切换账户重试
+- **快速失败**：对不可恢复错误立即返回，避免无效重试
+- **冷却管理**：对失败账户实施冷却期，避免雪崩效应
+- **Retry-After 遵循**：优先使用上游 API 指定的重试时间
 
 ## 异常转移流程
 
@@ -32,14 +33,14 @@
          │
          ▼
 ┌─────────────────────────────┐
-│  路由层 (routes/claude.rs)   │
+│  路由层                       │
 │  - 选择账户                  │
 │  - 提取客户端头信息          │
 └────────┬───────────────────┘
          │
          ▼
 ┌─────────────────────────────┐
-│  Relay 层 (relay-claude)     │
+│  Relay 层                    │
 │  - 构建上游请求              │
 │  - 发送到上游 API            │
 └────────┬───────────────────┘
@@ -52,7 +53,6 @@
 │  - Retry-After 头（可选）    │
 └────────┬───────────────────┘
          │
-         ▼
     ┌────┴────┐
     │ 成功？   │
     └────┬────┘
@@ -64,55 +64,39 @@
     │                 ▼
     │    ┌──────────────────────────┐
     │    │ 错误解析                  │
-    │    │ (read_error_response_body)│
-    │    │ - 提取状态码              │
-    │    │ - 读取响应 Body           │
+    │    │ - 提取状态码和 Body       │
     │    │ - 提取 Retry-After 头     │
+    │    │ - 转换为 RelayError       │
     │    └──────────┬───────────────┘
     │               │
     │               ▼
     │    ┌──────────────────────────┐
-    │    │ 转换为 RelayError         │
-    │    │ (from_response_with_      │
-    │    │  retry_after)             │
-    │    │ - 解析 Retry-After        │
-    │    │ - 识别错误类型            │
-    │    └──────────┬───────────────┘
-    │               │
-    │               ▼
-    │    ┌──────────────────────────┐
-    │    │ 错误处理决策              │
-    │    │ (handle_relay_error)      │
+    │    │ 状态判断                  │
+    │    │ - 可恢复？                │
+    │    │ - 不可恢复？              │
     │    └──────────┬───────────────┘
     │               │
     │          ┌────┴────┐
-    │          │ 可重试？ │
-    │          └────┬────┘
-    │               │
-    │          ┌────┴────────────┐
-    │          │                 │
-    │         YES               NO
-    │          │                 │
-    │          ▼                 │
-    │    ┌──────────────┐       │
-    │    │ 标记账户状态  │       │
-    │    │ - 速率限制    │       │
-    │    │ - 过载        │       │
-    │    │ - 不可用      │       │
-    │    └──────┬───────┘       │
-    │           │                │
-    │           ▼                │
-    │    ┌──────────────┐       │
-    │    │ 切换账户重试  │       │
-    │    │ (最多3次)     │       │
-    │    └──────┬───────┘       │
-    │           │                │
-    │           └────────────────┤
-    │                            │
-    ▼                            ▼
+    │          │         │
+    │      可恢复    不可恢复
+    │          │         │
+    │          ▼         ▼
+    │    ┌──────────┐ ┌──────────┐
+    │    │ 标记账户  │ │ 直接返回  │
+    │    │ 切换重试  │ │ 错误      │
+    │    └──────┬───┘ └──────────┘
+    │           │
+    │           ▼
+    │    ┌──────────────┐
+    │    │ 切换账户重试  │
+    │    │ (最多3次)     │
+    │    └──────┬───────┘
+    │           │
+    │           └────────┤
+    │                    │
+    ▼                    ▼
 ┌──────────────────────────────────┐
 │   转换为 HTTP 响应               │
-│   (AppError::into_response)       │
 │   - 设置状态码                    │
 │   - 格式化错误消息                │
 └────────┬─────────────────────────┘
@@ -123,641 +107,732 @@
 └─────────────────┘
 ```
 
-## 核心组件
+## 核心组件职责
 
-### 1. 错误解析层 (`relay-core/src/error.rs`)
+### 1. 错误解析层 (`relay-core`)
 
-**职责**：将 HTTP 响应转换为统一的内部错误类型
+**职责**：
+- 从 HTTP 响应中提取错误信息
+- 读取 `Retry-After` 响应头
+- 将错误转换为统一的 `RelayError` 类型
+- 智能解析速率限制冷却时间
 
-**关键函数**：
+**关键点**：
+- 在读取响应 Body 之前提取 `Retry-After` 头（避免消费响应）
+- 优先使用 API 指定的重试时间，回退到配置的默认值
+- 对二进制响应进行清理处理
 
-```rust
-// 读取错误响应并提取 Retry-After 头
-pub async fn read_error_response_body(
-    response: reqwest::Response
-) -> (u16, String, Option<String>)
+### 2. Relay 层 (`relay-claude`, `relay-gemini`, `relay-codex`)
 
-// 根据状态码和响应内容创建 RelayError
-pub fn from_response_with_retry_after(
-    status: u16,
-    body: &str,
-    retry_after_header: Option<&str>,
-    default_retry_after: u64,
-) -> Self
+**职责**：
+- 与上游 API 交互
+- 构建认证头和请求参数
+- 检查响应状态码
+- 调用错误解析层处理失败响应
+
+**关键点**：
+- 每个平台的 Relay 都支持可配置的默认冷却时间
+- 统一的错误处理接口
+- 保持与上游 API 的兼容性
+
+### 3. 路由层 (`relay-server/routes`)
+
+**职责**：
+- 协调整个请求处理流程
+- 实现重试逻辑
+- 管理排除账户列表
+- 转换内部错误为 HTTP 响应
+
+**关键点**：
+- 维护 `excluded_accounts` 集合避免重复使用失败账户
+- 最多重试 3 次（MAX_RETRIES = 3）
+- 记录每次重试的日志便于追踪
+
+### 4. 调度器层 (`scheduler`)
+
+**职责**：
+- 管理所有账户的状态
+- 实施冷却期机制
+- 选择可用账户
+- 实现 Sticky Session
+
+**关键点**：
+- 使用 `RwLock` 管理冷却期状态（高并发性能）
+- 自动清理过期的冷却期记录
+- 支持优先级和 LRU 选择策略
+
+## 错误状态分类
+
+### 状态判断标准
+
+系统根据两个核心标准判断错误状态：
+
+1. **账户相关性**：错误是否仅与当前账户有关？
+2. **持续性**：错误是暂时的还是长期的？
+
+### 分类规则
+
+| 错误类型 | 账户相关 | 持续性 | 状态 |
+|---------|---------|-------|------|
+| 速率限制（RateLimited） | ✅ 是 | 🕐 暂时 | ✅ 可恢复 |
+| API 过载（Overloaded） | ✅ 是 | 🕐 暂时 | ✅ 可恢复 |
+| 认证失败（Unauthorized） | ✅ 是 | 📅 长期 | ✅ 可恢复 |
+| 余额不足（InsufficientQuota） | ✅ 是 | 📅 长期 | ✅ 可恢复 |
+| 组织禁用（OrganizationDisabled） | ✅ 是 | 📅 长期 | ✅ 可恢复 |
+| Opus 周限制（OpusWeeklyLimit） | ✅ 是 | 📅 长期 | ✅ 可恢复 |
+| 内容过滤（ContentFiltered） | ❌ 否 | 📅 长期 | ❌ 不可恢复 |
+| 上游错误（Upstream） | ❓ 不确定 | ❓ 不确定 | ❌ 不可恢复 |
+| 网络错误（Network） | ❌ 否 | 🕐 暂时 | ❌ 不可恢复* |
+
+**注**：网络错误理论上可恢复，但当前实现选择直接返回，避免在网络问题时过度重试。
+
+## 可恢复状态处理
+
+### 什么是可恢复状态？
+
+**定义**：错误仅与当前账户相关，切换到其他账户有较高概率成功。
+
+**特征**：
+- 错误来源于特定账户的限制或配置
+- 其他账户不受影响
+- 通过切换账户可以继续服务
+
+### 可恢复错误类型
+
+#### 1. 速率限制（HTTP 429）
+
+**发生场景**：
+- 账户请求频率超过 API 限制
+- 短时间内大量请求集中到单个账户
+
+**系统响应**：
+- 标记账户进入速率限制冷却期
+- 冷却时间：优先使用 `Retry-After` 头，否则使用配置的 `rate_limit_cooldown_seconds`（默认 60 秒）
+- 立即切换到其他可用账户
+- 冷却期结束后账户自动恢复
+
+**冷却期计算**：
+```
+如果 API 返回 Retry-After: 120
+  → 冷却时间 = 120 秒
+否则
+  → 冷却时间 = rate_limit_cooldown_seconds（配置值，默认 60 秒）
 ```
 
-**处理逻辑**：
+#### 2. API 过载（HTTP 529）
 
-1. 从响应中提取 `Retry-After` 头（在读取 body 之前）
-2. 读取响应 body 并清理（处理二进制内容）
-3. 根据状态码和 body 内容识别错误类型
-4. 优先使用 `Retry-After` 头的值，否则使用配置的默认值
+**发生场景**：
+- 上游 API 服务器负载过高
+- 区域性服务降级
 
-### 2. Relay 层 (`relay-claude/src/relay.rs`)
+**系统响应**：
+- 标记账户进入过载冷却期
+- 冷却时间：固定 5 分钟
+- 切换到其他账户
+- 假设不同账户可能路由到不同的上游服务器
 
-**职责**：与上游 API 交互，处理请求和响应
+#### 3. 认证失败（HTTP 401）
 
-**关键函数**：
+**发生场景**：
+- API Key 无效或过期
+- 刷新令牌失效
 
-```rust
-async fn handle_error_response(&self, response: reqwest::Response) -> RelayError {
-    let (status, body, retry_after) = read_error_response_body(response).await;
-    RelayError::from_response_with_retry_after(
-        status,
-        &body,
-        retry_after.as_deref(),
-        self.default_rate_limit_cooldown,
-    )
-}
+**系统响应**：
+- 标记账户不可用
+- 冷却时间：`unavailable_cooldown_seconds`（默认 1 小时）
+- 切换到其他账户
+- 冷却期内该账户不会被选择
+
+**建议**：
+- 配置较长的冷却时间（如 1 小时）
+- 及时检查并更新失效的认证信息
+- 通过监控告警发现认证问题
+
+#### 4. 余额不足（HTTP 402）
+
+**发生场景**：
+- 账户配额用尽
+- 付费账户到期
+
+**系统响应**：
+- 标记账户不可用
+- 冷却时间：`unavailable_cooldown_seconds`（默认 1 小时）
+- 切换到其他账户
+
+**建议**：
+- 监控账户余额
+- 设置预警阈值
+- 准备备用账户
+
+#### 5. 组织被禁用（HTTP 403）
+
+**发生场景**：
+- 违反服务条款导致账户被封禁
+- 组织级别的访问限制
+
+**系统响应**：
+- 标记账户不可用
+- 冷却时间：`unavailable_cooldown_seconds`（默认 1 小时）
+- 切换到其他账户
+
+**注意**：
+- 这类错误通常是长期的
+- 需要人工介入解决
+- 建议配置告警及时发现
+
+#### 6. Opus 每周限制（HTTP 429 + body 包含特征）
+
+**发生场景**：
+- Opus 模型达到每周使用限制
+
+**系统响应**：
+- 标记账户不可用
+- 冷却时间：`unavailable_cooldown_seconds`（默认 1 小时）
+- 切换到其他账户
+
+**特殊性**：
+- 仅影响 Opus 模型
+- 其他模型（Sonnet、Haiku）不受影响
+- 需要等待每周配额重置
+
+### 可恢复状态的处理流程
+
+```
+错误发生
+  ↓
+识别为可恢复
+  ↓
+确定冷却期
+  ├─ 速率限制：Retry-After 或配置值
+  ├─ 过载：固定 5 分钟
+  └─ 其他：unavailable_cooldown_seconds
+  ↓
+标记账户状态
+  ├─ 记录冷却结束时间
+  ├─ 记录失败原因
+  └─ 加入冷却期管理
+  ↓
+将账户加入排除列表
+  ↓
+选择新账户
+  ├─ 过滤冷却中的账户
+  ├─ 过滤已排除的账户
+  └─ 按优先级和 LRU 选择
+  ↓
+重试请求（最多 3 次）
+  ├─ attempt 1: 初始账户
+  ├─ attempt 2: 第二个账户
+  └─ attempt 3: 第三个账户
+  ↓
+成功 → 返回响应
+失败 → 返回最后的错误
 ```
 
-**处理流程**：
+### 冷却期自动恢复
 
-1. 发送请求到上游 API
-2. 检查响应状态码
-3. 如果失败，调用 `handle_error_response` 解析错误
-4. 将错误传播到路由层
+系统通过后台定时任务（每 60 秒）清理过期的冷却期：
 
-### 3. 路由层 (`relay-server/src/routes/claude.rs`)
-
-**职责**：协调请求处理、账户选择和重试逻辑
-
-**关键函数**：
-
-```rust
-// 判断错误是否应该重试，并标记账户状态
-fn handle_relay_error(
-    error: &RelayError,
-    account_id: &str,
-    scheduler: &UnifiedScheduler,
-) -> bool
-
-// 处理消息请求（包含重试逻辑）
-pub async fn messages(
-    State(state): State<Arc<ClaudeRouteState>>,
-    Extension(api_key_hash): Extension<ClientApiKeyHash>,
-    headers: HeaderMap,
-    Json(request): Json<MessagesRequest>,
-) -> Result<Response, AppError>
+```
+调度器定时任务（每 60 秒）
+  ↓
+遍历所有冷却期记录
+  ↓
+检查是否过期
+  ├─ 当前时间 >= 冷却结束时间
+  └─ 是 → 删除记录
+  ↓
+账户自动恢复可用
 ```
 
-**处理流程**：
+## 不可恢复状态处理
 
-1. 选择可用账户（排除已失败的账户）
-2. 调用 Relay 层发送请求
-3. 如果失败，调用 `handle_relay_error` 判断是否重试
-4. 如果可重试，标记账户状态并切换到其他账户
-5. 最多重试 3 次
-6. 最终转换为 HTTP 响应
+### 什么是不可恢复状态？
 
-### 4. 调度器层 (`relay-server/src/scheduler.rs`)
+**定义**：错误与账户无关，或者切换账户也无法解决的错误。
 
-**职责**：管理账户状态和冷却期
+**特征**：
+- 错误来源于请求内容本身
+- 所有账户都会遇到同样的错误
+- 重试只会浪费资源和时间
 
-**关键函数**：
+### 不可恢复错误类型
 
-```rust
-// 标记账户速率限制
-pub fn mark_account_rate_limited(&self, account_id: &str, retry_after_secs: u64)
+#### 1. 内容被过滤（HTTP 403）
 
-// 标记账户过载
-pub fn mark_account_overloaded(&self, account_id: &str, minutes: u64)
+**发生场景**：
+- 请求内容违反内容政策
+- 包含敏感或不当信息
+- 触发安全过滤器
 
-// 标记账户不可用
-pub fn mark_account_unavailable(&self, account_id: &str, reason: &str)
+**识别特征**：
+- HTTP 403 状态码
+- 响应 Body 包含 "content filter" 或 "permission_error"
 
-// 选择可用账户（排除指定账户和冷却中的账户）
-pub async fn select_account_excluding(
-    &self,
-    platform: Platform,
-    request_body: &serde_json::Value,
-    excluded: &HashSet<String>,
-) -> Result<Arc<dyn AccountProvider>>
+**系统响应**：
+- **立即返回错误给客户端**
+- **不进行任何重试**
+- **不标记账户状态**
+
+**原因**：
+- 内容问题与账户无关
+- 切换账户会得到相同的结果
+- 需要客户端修改请求内容
+
+**返回给客户端**：
+- HTTP 403 Forbidden
+- 原始错误消息（包含过滤原因）
+
+**客户端处理建议**：
+- 检查并修改请求内容
+- 移除可能违规的部分
+- 不要自动重试
+
+#### 2. 上游 API 错误（其他状态码）
+
+**发生场景**：
+- 上游返回 4xx（除已知类型外）
+- 上游返回 5xx（除 529 外）
+- 未知的错误状态
+
+**系统响应**：
+- **直接返回错误**
+- **不重试**
+- **透传状态码和错误消息**
+
+**原因**：
+- 无法判断错误性质
+- 可能是上游服务问题
+- 可能是请求格式问题
+- 保守策略：避免无效重试
+
+**示例**：
+- 400 Bad Request：请求格式错误
+- 404 Not Found：资源不存在
+- 500 Internal Server Error：上游内部错误
+- 502 Bad Gateway：网关错误
+- 503 Service Unavailable：服务不可用
+
+#### 3. 网络错误
+
+**发生场景**：
+- 连接超时
+- DNS 解析失败
+- TLS 握手失败
+
+**系统响应**：
+- **直接返回错误**
+- **不切换账户重试**
+
+**原因**：
+- 可能是整体网络问题
+- 重试可能导致级联失败
+- 避免在网络故障时过度消耗资源
+
+**注意**：
+- 网络错误理论上可恢复
+- 但当前设计选择快速失败
+- 避免在网络不稳定时雪崩
+
+### 不可恢复状态的处理流程
+
+```
+错误发生
+  ↓
+识别为不可恢复
+  ↓
+记录错误日志
+  ├─ 错误类型
+  ├─ 状态码
+  └─ 错误消息
+  ↓
+转换为 HTTP 响应
+  ├─ 保留原始状态码
+  ├─ 格式化错误消息
+  └─ 符合 API 规范
+  ↓
+立即返回客户端
+（不经过重试循环）
 ```
 
-## 错误类型处理
+### 为什么不重试？
 
-### RelayError 枚举定义
+**内容过滤的情况**：
+1. **确定性**：同样的内容，任何账户都会被过滤
+2. **效率**：重试只会浪费 API 配额和时间
+3. **正确性**：应该将错误返回给客户端，让其修改内容
 
-```rust
-pub enum RelayError {
-    // 速率限制（包含重试时间）
-    RateLimited(u64),
+**上游错误的情况**：
+1. **不确定性**：无法判断是暂时性还是永久性
+2. **保守策略**：避免在不清楚的情况下过度重试
+3. **透明性**：将真实错误传递给客户端
 
-    // API 过载（包含重试时间，单位：分钟）
-    Overloaded { retry_after_minutes: u32 },
-
-    // Opus 模型每周限制
-    OpusWeeklyLimit,
-
-    // 认证失败
-    Unauthorized(String),
-
-    // 组织被禁用
-    OrganizationDisabled(String),
-
-    // 余额不足
-    InsufficientQuota,
-
-    // 内容被过滤
-    ContentFiltered(String),
-
-    // 上游 API 错误
-    Upstream { status: u16, message: String },
-
-    // 网络错误
-    Network(reqwest::Error),
-
-    // 其他...
-}
-```
-
-### 错误识别规则
-
-| HTTP 状态码 | 响应 Body 特征 | RelayError 类型 | 是否重试 |
-|------------|---------------|----------------|---------|
-| 401 | - | `Unauthorized` | ✅ (切换账户) |
-| 402 | - | `InsufficientQuota` | ✅ (切换账户) |
-| 403 | "organization has been disabled" | `OrganizationDisabled` | ✅ (切换账户) |
-| 403 | "content filter" / "permission_error" | `ContentFiltered` | ❌ (直接返回) |
-| 429 | "weekly usage limit" + "opus" | `OpusWeeklyLimit` | ✅ (切换账户) |
-| 429 | 其他 | `RateLimited` | ✅ (切换账户) |
-| 529 | - | `Overloaded` | ✅ (切换账户) |
-| 其他 | - | `Upstream` | ❌ (直接返回) |
-
-### 错误处理策略
-
-#### 可重试错误（切换账户）
-
-这些错误表示当前账户暂时不可用，但其他账户可能可用：
-
-```rust
-match error {
-    RelayError::RateLimited(retry_after) => {
-        // 标记账户速率限制，设置冷却期
-        scheduler.mark_account_rate_limited(account_id, *retry_after);
-        true  // 返回 true 表示应该重试
-    }
-    RelayError::Overloaded { retry_after_minutes } => {
-        // 标记账户过载
-        scheduler.mark_account_overloaded(account_id, *retry_after_minutes as u64);
-        true
-    }
-    RelayError::OpusWeeklyLimit => {
-        // 标记账户不可用（Opus 每周限制）
-        scheduler.mark_account_unavailable(account_id, "opus_weekly_limit");
-        true
-    }
-    RelayError::Unauthorized(_) => {
-        // 标记账户认证失败
-        scheduler.mark_account_unavailable(account_id, "unauthorized");
-        true
-    }
-    RelayError::OrganizationDisabled(_) => {
-        // 标记账户组织被禁用
-        scheduler.mark_account_unavailable(account_id, "organization_disabled");
-        true
-    }
-    RelayError::InsufficientQuota => {
-        // 标记账户余额不足
-        scheduler.mark_account_unavailable(account_id, "insufficient_quota");
-        true
-    }
-}
-```
-
-#### 不可重试错误（直接返回）
-
-这些错误与账户无关，重试也不会成功：
-
-```rust
-match error {
-    RelayError::ContentFiltered(_) => {
-        // 内容被过滤，不应重试
-        false
-    }
-    _ => {
-        // 其他未知错误，不重试
-        false
-    }
-}
-```
+**网络错误的情况**：
+1. **避免雪崩**：网络问题时重试可能加剧问题
+2. **快速失败**：让客户端尽快感知网络问题
+3. **资源保护**：避免消耗过多的连接和时间
 
 ## 重试与账户切换机制
 
-### 重试流程
+### 重试策略概述
 
-```rust
-const MAX_RETRIES: usize = 3;
-
-let mut excluded_accounts: HashSet<String> = HashSet::new();
-let mut last_error: Option<RelayError> = None;
-
-for attempt in 0..MAX_RETRIES {
-    // 1. 选择账户（排除已失败的账户）
-    let account = scheduler
-        .select_account_excluding(Platform::Claude, &body_value, &excluded_accounts)
-        .await?;
-
-    // 2. 发送请求
-    let result = relay.relay_with_headers(account.as_ref(), request.clone(), &client_headers).await;
-
-    // 3. 处理结果
-    match result {
-        Ok(response) => {
-            // 成功，返回响应
-            return Ok(response);
-        }
-        Err(e) => {
-            // 失败，判断是否应该重试
-            let should_retry = handle_relay_error(&e, account.id(), &scheduler);
-
-            if should_retry {
-                // 将当前账户加入排除列表
-                excluded_accounts.insert(account.id().to_string());
-                last_error = Some(e);
-                continue;  // 重试下一个账户
-            } else {
-                // 不应重试，直接返回错误
-                return Err(AppError(e));
-            }
-        }
-    }
-}
-
-// 所有重试都失败了
-Err(AppError(last_error.unwrap_or(RelayError::NoAccount(Platform::Claude))))
-```
+- **最大重试次数**：3 次
+- **重试范围**：仅对可恢复错误
+- **账户切换**：每次重试使用不同账户
+- **排除机制**：已失败账户不会再次使用
 
 ### 账户选择策略
 
-调度器在选择账户时会：
+#### 排除规则
 
-1. **过滤不可用账户**：
-   - 在 `excluded` 集合中的账户（本次请求已失败）
-   - 处于冷却期的账户
-   - 标记为 `is_available() == false` 的账户
+在选择账户时，以下账户会被排除：
 
-2. **排序策略**：
-   - 优先级高的账户优先（`priority` 字段）
-   - 相同优先级下，最近最少使用的账户优先（LRU）
+1. **本次请求已失败的账户**（excluded_accounts）
+2. **处于冷却期的账户**（cooldown 未过期）
+3. **标记为不可用的账户**（is_available() == false）
 
-3. **Sticky Session**：
-   - 如果请求包含会话信息（如 `system` 字段），尝试使用上次使用的账户
-   - 如果该账户不可用，则选择新账户
+#### 选择优先级
 
-### 冷却期管理
+在可用账户中，按以下顺序选择：
 
-不同错误类型有不同的冷却期：
+1. **Sticky Session**：如果请求有会话标识，优先使用上次的账户
+2. **优先级**：priority 字段值越高越优先
+3. **LRU**：相同优先级下，最近最少使用的优先
 
-| 错误类型 | 冷却期 | 说明 |
-|---------|-------|------|
-| `RateLimited` | Retry-After 头或配置值 | 速率限制冷却 |
-| `Overloaded` | 5 分钟（固定） | API 过载冷却 |
-| `OpusWeeklyLimit` | `unavailable_cooldown_seconds` | 默认 1 小时 |
-| `Unauthorized` | `unavailable_cooldown_seconds` | 默认 1 小时 |
-| `OrganizationDisabled` | `unavailable_cooldown_seconds` | 默认 1 小时 |
-| `InsufficientQuota` | `unavailable_cooldown_seconds` | 默认 1 小时 |
+#### Sticky Session 机制
 
-冷却期到期后，账户会自动恢复可用状态。
+**目的**：保持对话连续性，提高缓存命中率
+
+**工作原理**：
+- 根据请求的 `system` 字段生成会话哈希
+- 第一次请求时，记录 账户ID-会话哈希 映射
+- 后续请求优先使用相同账户
+- 如果该账户不可用，自动选择新账户并更新映射
+
+**TTL 管理**：
+- 会话 TTL：`sticky_ttl_seconds`（默认 1 小时）
+- 智能续期：剩余时间 < `renewal_threshold_seconds` 时自动续期
+
+### 重试流程详解
+
+```
+第 0 次尝试（attempt = 0）
+  ↓
+选择账户
+  ├─ 排除：无
+  ├─ 优先：Sticky Session
+  └─ 选中：账户 A
+  ↓
+发送请求
+  ↓
+失败且可恢复
+  ├─ 标记账户 A 冷却
+  └─ 加入排除列表：{A}
+  ↓
+第 1 次重试（attempt = 1）
+  ↓
+选择账户
+  ├─ 排除：{A, 冷却中的账户}
+  ├─ 优先：优先级 + LRU
+  └─ 选中：账户 B
+  ↓
+发送请求
+  ↓
+失败且可恢复
+  ├─ 标记账户 B 冷却
+  └─ 加入排除列表：{A, B}
+  ↓
+第 2 次重试（attempt = 2）
+  ↓
+选择账户
+  ├─ 排除：{A, B, 冷却中的账户}
+  ├─ 优先：优先级 + LRU
+  └─ 选中：账户 C
+  ↓
+发送请求
+  ↓
+失败
+  └─ 已达到最大重试次数
+  ↓
+返回最后的错误
+```
+
+### 全部账户失败的情况
+
+**场景**：所有账户都处于冷却期或不可用
+
+**表现**：
+- 调度器无法选择可用账户
+- 返回 `NoAccount` 错误
+
+**返回给客户端**：
+- HTTP 503 Service Unavailable
+- 错误消息："No available account for Claude"
+
+**解决方案**：
+1. **增加账户数量**：配置更多备用账户
+2. **降低负载**：减少请求频率
+3. **调整冷却时间**：临时缩短 `rate_limit_cooldown_seconds`
+4. **等待恢复**：等待冷却期结束
 
 ## 速率限制智能处理
 
 ### Retry-After 头支持
 
-系统优先使用上游 API 返回的 `Retry-After` 头指定的重试时间：
+系统优先遵循上游 API 的速率限制指示：
 
-```rust
-pub async fn read_error_response_body(response: reqwest::Response) -> (u16, String, Option<String>) {
-    let status = response.status().as_u16();
+**优先级**：
+1. **Retry-After 响应头**：上游 API 明确指定的重试时间
+2. **配置的默认值**：`rate_limit_cooldown_seconds`
 
-    // 在消费响应之前提取 Retry-After 头
-    let retry_after = response
-        .headers()
-        .get("retry-after")
-        .and_then(|v| v.to_str().ok())
-        .map(|s| s.to_string());
+**解析逻辑**：
+- 从响应中提取 `Retry-After` 头
+- 尝试解析为整数（秒数）
+- 解析失败则使用配置的默认值
 
-    let body = match response.text().await {
-        Ok(text) => sanitize_response_body(text),
-        Err(e) => format!("[Failed to read response body: {}]", e),
-    };
+### 三种场景对比
 
-    (status, body, retry_after)
-}
-```
-
-### 冷却时间解析
-
-```rust
-pub fn from_response_with_retry_after(
-    status: u16,
-    body: &str,
-    retry_after_header: Option<&str>,
-    default_retry_after: u64,
-) -> Self {
-    // 优先解析 Retry-After 头
-    let retry_after = if let Some(header_value) = retry_after_header {
-        // 尝试解析为整数（秒数）
-        header_value.parse::<u64>().unwrap_or(default_retry_after)
-    } else {
-        // 使用配置的默认值
-        default_retry_after
-    };
-
-    // 429 错误使用解析后的 retry_after
-    match status {
-        429 => RelayError::RateLimited(retry_after),
-        // ...
-    }
-}
-```
-
-### 配置项
-
-在 `config.toml` 中配置默认冷却时间：
-
-```toml
-[session]
-rate_limit_cooldown_seconds = 60  # 默认 60 秒
-```
-
-**优先级**：`Retry-After` 头 > `rate_limit_cooldown_seconds` 配置
-
-### 实际场景示例
-
-**场景 1：API 返回 Retry-After 头**
+#### 场景 1：API 返回 Retry-After
 
 ```
 上游响应：
   HTTP/1.1 429 Too Many Requests
   Retry-After: 120
-  Content-Type: application/json
-
-  {"error": {"message": "Rate limit exceeded"}}
+  Body: {"error": {"message": "Rate limit exceeded"}}
 
 处理：
   1. 提取 Retry-After: 120
-  2. 创建 RelayError::RateLimited(120)
+  2. 冷却时间 = 120 秒
   3. 标记账户冷却 120 秒
-  4. 切换到其他账户重试
+  4. 120 秒后账户自动恢复
 ```
 
-**场景 2：API 未返回 Retry-After 头**
+**优势**：
+- 精确遵循上游限制
+- 避免过早重试被再次限制
+- 避免过晚重试浪费机会
+
+#### 场景 2：API 未返回 Retry-After
 
 ```
 上游响应：
   HTTP/1.1 429 Too Many Requests
-  Content-Type: application/json
-
-  {"error": {"message": "Rate limit exceeded"}}
+  Body: {"error": {"message": "Rate limit exceeded"}}
 
 处理：
   1. Retry-After 头不存在
-  2. 使用配置的 rate_limit_cooldown_seconds (60)
-  3. 创建 RelayError::RateLimited(60)
-  4. 标记账户冷却 60 秒
-  5. 切换到其他账户重试
+  2. 使用配置值 rate_limit_cooldown_seconds
+  3. 假设配置为 60 秒
+  4. 冷却时间 = 60 秒
 ```
 
-**场景 3：Retry-After 头无效**
+**适用场景**：
+- 上游 API 不提供 Retry-After
+- 需要自定义冷却策略
+- 不同环境使用不同配置
+
+#### 场景 3：Retry-After 无效
 
 ```
 上游响应：
   HTTP/1.1 429 Too Many Requests
   Retry-After: invalid-value
-  Content-Type: application/json
-
-  {"error": {"message": "Rate limit exceeded"}}
+  Body: {"error": {"message": "Rate limit exceeded"}}
 
 处理：
-  1. 尝试解析 "invalid-value" 失败
-  2. 回退到配置的 rate_limit_cooldown_seconds (60)
-  3. 创建 RelayError::RateLimited(60)
-  4. 标记账户冷却 60 秒
-  5. 切换到其他账户重试
+  1. 尝试解析 "invalid-value"
+  2. 解析失败
+  3. 回退到配置值 60 秒
+  4. 冷却时间 = 60 秒
 ```
 
-## 代码示例
+**鲁棒性**：
+- 防止因解析错误导致系统异常
+- 保证总是有一个合理的冷却时间
+- 记录警告日志便于排查
 
-### 完整的错误处理流程
+### 配置建议
 
-```rust
-// 1. 路由层接收请求
-pub async fn messages(
-    State(state): State<Arc<ClaudeRouteState>>,
-    Extension(api_key_hash): Extension<ClientApiKeyHash>,
-    headers: HeaderMap,
-    Json(request): Json<MessagesRequest>,
-) -> Result<Response, AppError> {
-    let mut excluded_accounts = HashSet::new();
-    let mut last_error = None;
+#### 不同环境的配置
 
-    // 最多重试 3 次
-    for attempt in 0..MAX_RETRIES {
-        // 选择账户（排除已失败的）
-        let account = state.scheduler
-            .select_account_excluding(Platform::Claude, &body_value, &excluded_accounts)
-            .await?;
-
-        // 调用 Relay 层
-        let result = state.relay
-            .relay_with_headers(account.as_ref(), request.clone(), &client_headers)
-            .await;
-
-        match result {
-            Ok(response) => return Ok(Json(response).into_response()),
-            Err(e) => {
-                // 判断是否应该重试
-                if handle_relay_error(&e, account.id(), &state.scheduler) {
-                    excluded_accounts.insert(account.id().to_string());
-                    last_error = Some(e);
-                    continue;
-                }
-                return Err(AppError(e));
-            }
-        }
-    }
-
-    Err(AppError(last_error.unwrap()))
-}
-
-// 2. Relay 层发送请求
-async fn relay_with_headers(
-    &self,
-    account: &dyn AccountProvider,
-    request: MessagesRequest,
-    client_headers: &ClientHeaders,
-) -> Result<MessagesResponse> {
-    // 构建并发送请求
-    let response = client.post(&api_url)
-        .header("x-api-key", api_key)
-        .json(&request)
-        .send()
-        .await?;
-
-    // 检查响应
-    if !response.status().is_success() {
-        return Err(self.handle_error_response(response).await);
-    }
-
-    Ok(response.json().await?)
-}
-
-// 3. 错误解析
-async fn handle_error_response(&self, response: reqwest::Response) -> RelayError {
-    // 提取状态码、body 和 Retry-After 头
-    let (status, body, retry_after) = read_error_response_body(response).await;
-
-    // 转换为 RelayError
-    RelayError::from_response_with_retry_after(
-        status,
-        &body,
-        retry_after.as_deref(),
-        self.default_rate_limit_cooldown,
-    )
-}
-
-// 4. 错误处理决策
-fn handle_relay_error(
-    error: &RelayError,
-    account_id: &str,
-    scheduler: &UnifiedScheduler,
-) -> bool {
-    match error {
-        RelayError::RateLimited(retry_after) => {
-            scheduler.mark_account_rate_limited(account_id, *retry_after);
-            true  // 应该重试
-        }
-        RelayError::ContentFiltered(_) => {
-            false  // 不应重试
-        }
-        // ... 其他错误类型
-    }
-}
-
-// 5. 转换为 HTTP 响应
-impl IntoResponse for AppError {
-    fn into_response(self) -> Response {
-        let (status, message) = match &self.0 {
-            RelayError::RateLimited(retry_after) => (
-                StatusCode::TOO_MANY_REQUESTS,
-                format!("Rate limited, retry after {} seconds", retry_after),
-            ),
-            RelayError::Unauthorized(msg) => (StatusCode::UNAUTHORIZED, msg.clone()),
-            // ... 其他错误类型
-        };
-
-        (status, Json(serde_json::json!({
-            "error": {
-                "type": "api_error",
-                "message": message
-            }
-        }))).into_response()
-    }
-}
-```
-
-## 最佳实践
-
-### 1. 配置建议
-
-**速率限制冷却时间**：
-- 开发/测试环境：可以设置较短时间（如 10 秒）快速恢复
-- 生产环境：建议使用默认值 60 秒或更长
-- 高并发场景：可以适当延长冷却时间，避免频繁触发限制
-
+**开发/测试环境**：
 ```toml
 [session]
-# 开发环境
-rate_limit_cooldown_seconds = 10
-
-# 生产环境
-rate_limit_cooldown_seconds = 60
-
-# 高并发环境
-rate_limit_cooldown_seconds = 120
+rate_limit_cooldown_seconds = 10  # 快速恢复便于测试
+unavailable_cooldown_seconds = 300  # 5 分钟
 ```
 
-**账户不可用冷却时间**：
-- 认证错误、余额不足等长期问题：建议设置较长时间（如 1 小时）
-- 避免频繁重试已知失败的账户
-
+**生产环境**：
 ```toml
 [session]
+rate_limit_cooldown_seconds = 60  # 默认 1 分钟
 unavailable_cooldown_seconds = 3600  # 1 小时
 ```
 
-### 2. 账户配置建议
-
-**多账户部署**：
-- 至少配置 3 个以上账户，确保有足够的冗余
-- 不同账户使用不同的优先级，实现主备切换
-
+**高并发环境**：
 ```toml
-[[accounts]]
-type = "claude-api"
-id = "claude-primary"
-priority = 100
-api_key = "sk-ant-xxx"
-
-[[accounts]]
-type = "claude-api"
-id = "claude-backup-1"
-priority = 90
-api_key = "sk-ant-yyy"
-
-[[accounts]]
-type = "claude-api"
-id = "claude-backup-2"
-priority = 80
-api_key = "sk-ant-zzz"
+[session]
+rate_limit_cooldown_seconds = 120  # 2 分钟，避免频繁触发
+unavailable_cooldown_seconds = 7200  # 2 小时
 ```
 
-### 3. 监控建议
+#### 调优建议
+
+**速率限制冷却时间**：
+- 太短：可能频繁触发速率限制
+- 太长：账户恢复慢，降低可用性
+- 建议：根据实际触发频率调整，60-120 秒较为合理
+
+**不可用冷却时间**：
+- 太短：可能频繁重试失败账户
+- 太长：长期不可用的账户占用配置
+- 建议：1 小时较为合理，配合监控及时处理
+
+## 最佳实践
+
+### 1. 账户配置
+
+**多账户冗余**：
+- 至少配置 3 个账户
+- 确保有足够的故障转移能力
+- 单账户失败不影响整体服务
+
+**优先级设置**：
+- 主账户：priority = 100
+- 备用账户：priority = 90, 80, 70...
+- 实现主备自动切换
+
+**示例配置**：
+```toml
+[[accounts]]
+id = "claude-primary"
+priority = 100
+# ...
+
+[[accounts]]
+id = "claude-backup-1"
+priority = 90
+# ...
+
+[[accounts]]
+id = "claude-backup-2"
+priority = 80
+# ...
+```
+
+### 2. 监控告警
 
 **关键指标**：
-- 账户切换次数：过高表示单个账户负载过大
-- 重试成功率：衡量自动恢复能力
-- 冷却中的账户数量：过多表示整体容量不足
-- 不同错误类型的分布：识别主要问题
+- 速率限制次数：过高表示负载过大
+- 账户切换次数：衡量系统稳定性
+- 冷却中的账户数量：评估可用容量
+- 不可恢复错误比例：识别内容问题
 
-**日志分析**：
-```bash
-# 查看速率限制日志
-grep "Rate limited" logs/relay.log
+**告警阈值**：
+- 可用账户 < 总账户数 30%：容量不足
+- 单账户速率限制频率 > 10次/小时：负载不均
+- 认证失败：立即告警，需人工处理
 
-# 查看账户切换日志
-grep "Retrying with different account" logs/relay.log
+### 3. 日志分析
 
-# 查看账户标记日志
-grep "Account marked as" logs/relay.log
+**关键日志**：
+```
+# 查看速率限制
+grep "Rate limited" logs/*.log | wc -l
+
+# 查看账户切换
+grep "Retrying with different account" logs/*.log
+
+# 查看认证失败
+grep "Unauthorized" logs/*.log
+
+# 查看内容过滤
+grep "ContentFiltered" logs/*.log
 ```
 
 ### 4. 故障处理
 
-**所有账户都被限速**：
-- 检查请求频率是否过高
-- 考虑增加账户数量
-- 调整 `rate_limit_cooldown_seconds` 为更短时间（临时措施）
+**所有账户被限速**：
+- **现象**：返回 503 NoAccount
+- **原因**：请求频率超过所有账户总容量
+- **短期**：临时降低 rate_limit_cooldown_seconds
+- **长期**：增加账户数量或降低请求频率
 
 **频繁认证失败**：
-- 检查 API Key 是否有效
-- 检查账户余额是否充足
-- 检查上游 API 服务状态
+- **现象**：大量 401 错误，账户快速进入冷却
+- **原因**：API Key 过期或无效
+- **处理**：检查并更新认证凭据
 
-**内容被过滤**：
-- 这是不可重试的错误，需要修改请求内容
-- 客户端应该处理 403 Forbidden 响应
+**内容频繁被过滤**：
+- **现象**：大量 403 ContentFiltered
+- **原因**：请求内容违反政策
+- **处理**：客户端需要修改内容，服务端无法处理
+
+**上游服务异常**：
+- **现象**：大量 5xx 错误
+- **原因**：上游 API 服务问题
+- **处理**：关注上游服务状态，等待恢复
+
+### 5. 性能优化
+
+**冷却期管理**：
+- 定期清理过期记录（系统自动，每 60 秒）
+- 使用 RwLock 提高并发读性能
+- 冷却期数据在内存中，重启后丢失（设计选择）
+
+**Sticky Session**：
+- 利用会话粘性提高缓存命中率
+- 减少不必要的上下文切换
+- 通过数据库持久化，重启后保留
+
+**请求路由**：
+- 优先级 + LRU 平衡负载
+- 避免单个账户过载
+- 充分利用所有账户容量
 
 ## 总结
 
-Claude Relay Service 的异常转移机制提供了：
+### 核心设计原则
 
-1. **智能错误识别**：根据状态码和响应内容精确识别错误类型
-2. **灵活的重试策略**：自动切换账户，提高请求成功率
-3. **Retry-After 支持**：遵循上游 API 的速率限制要求
-4. **可配置的冷却时间**：根据实际场景调整冷却策略
-5. **完善的日志记录**：便于问题排查和性能优化
+1. **状态清晰**：明确区分可恢复和不可恢复状态
+2. **智能重试**：仅对可恢复错误进行账户切换
+3. **快速失败**：不可恢复错误立即返回，避免浪费
+4. **遵循上游**：优先使用 API 指定的 Retry-After
+5. **可观测性**：完善的日志记录便于排查
 
-通过合理配置账户数量、冷却时间和监控告警，可以构建高可用的 AI API 中继服务。
+### 可恢复 vs 不可恢复
+
+| 维度 | 可恢复状态 | 不可恢复状态 |
+|-----|----------|------------|
+| **错误性质** | 账户相关 | 请求内容相关 |
+| **处理方式** | 切换账户重试 | 直接返回 |
+| **重试次数** | 最多 3 次 | 0 次 |
+| **冷却管理** | 标记账户冷却 | 不标记 |
+| **典型场景** | 速率限制、认证失败 | 内容过滤 |
+| **解决方式** | 自动（账户切换） | 手动（修改内容） |
+
+### 关键配置项
+
+```toml
+[session]
+# 速率限制默认冷却时间（当 API 未提供 Retry-After 时使用）
+rate_limit_cooldown_seconds = 60
+
+# 账户不可用冷却时间（认证失败、余额不足等）
+unavailable_cooldown_seconds = 3600
+
+# 会话 TTL（Sticky Session）
+sticky_ttl_seconds = 3600
+
+# 会话续期阈值
+renewal_threshold_seconds = 300
+```
+
+### 成功运行的标志
+
+- **高可用**：单个账户失败不影响服务
+- **智能切换**：自动选择最佳账户
+- **快速恢复**：冷却期结束后账户自动可用
+- **透明错误**：不可恢复错误清晰传递给客户端
+- **低运维成本**：大部分问题自动处理，仅关键问题需人工介入
+
+通过合理配置和监控，Claude Relay Service 可以构建高可用、智能化的 AI API 中继服务。
